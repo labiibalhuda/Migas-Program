@@ -848,3 +848,36 @@ textarea {
 
 .am-s8-opt { margin-top: 16px; grid-column: 1 / -1; }
 .am-opt-goal { display: flex; flex-direction: column; gap: 6px; margin: 10px 0; }
+
+/* AI drilling mud suggestion */
+.ai-mud-summary { border-left: 3px solid #1f3a5f; }
+.ai-mud-section h4 {
+  margin: 0 0 8px;
+  font-size: 14px;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.ai-mud-range {
+  font-size: 12px;
+  font-weight: 500;
+  color: #64748b;
+  font-variant-numeric: tabular-nums;
+}
+.ai-mud-dl {
+  display: grid;
+  grid-template-columns: minmax(140px, 200px) 1fr;
+  gap: 6px 14px;
+  margin: 0;
+  font-size: 13px;
+}
+.ai-mud-dl dt { color: #475569; font-weight: 600; }
+.ai-mud-dl dd { margin: 0; color: #1e293b; }
+.ai-mud-props { margin: 0; padding-left: 18px; }
+.ai-mud-props li { margin: 2px 0; }
+@media (max-width: 720px) {
+  .ai-mud-dl { grid-template-columns: 1fr; }
+  .ai-mud-dl dt { margin-top: 6px; }
+}

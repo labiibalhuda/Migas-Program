@@ -20,23 +20,23 @@ const PALETTE = [
 ];
 
 const PARIGI = [
-  { formation: "Parigi Top", well: "OOA-1", azAwal: 236.16, azAkhir: 240.85, incAwal: 28.75, incAkhir: 58.19, color: "#2A3C8F" },
-  { formation: "Parigi Top", well: "OOA-2ST2", azAwal: 151.69, azAkhir: 152.39, incAwal: 42.2, incAkhir: 57.69, color: "#D31216" },
-  { formation: "Parigi Top", well: "OOA-3", azAwal: 79.37, azAkhir: 283.01, incAwal: 0.69, incAkhir: 16.42, color: "#E39412" },
-  { formation: "Parigi Top", well: "OOA-4", azAwal: 0.33, azAkhir: 359.33, incAwal: 46.41, incAkhir: 72.63, color: "#1AA392" }
+  { formation: "Parigi Top", well: "Sumur 1", azAwal: 236.16, azAkhir: 240.85, incAwal: 28.75, incAkhir: 58.19, color: "#2A3C8F" },
+  { formation: "Parigi Top", well: "Sumur 2", azAwal: 151.69, azAkhir: 152.39, incAwal: 42.2, incAkhir: 57.69, color: "#D31216" },
+  { formation: "Parigi Top", well: "Sumur 3", azAwal: 79.37, azAkhir: 283.01, incAwal: 0.69, incAkhir: 16.42, color: "#E39412" },
+  { formation: "Parigi Top", well: "Sumur 4", azAwal: 0.33, azAkhir: 359.33, incAwal: 46.41, incAkhir: 72.63, color: "#1AA392" }
 ];
 
 const WPA = [
-  { formation: "WPA, UPA", well: "WPA-01ST", azAwal: 308, azAkhir: 248, incAwal: 57, incAkhir: 81, color: "#C4A15A" },
-  { formation: "WPA, UPA", well: "WPA-02", azAwal: 342, azAkhir: 8, incAwal: 32, incAkhir: 73, color: "#A8B82E" },
-  { formation: "WPA, UPA", well: "WPA-03", azAwal: 308, azAkhir: 248, incAwal: 57, incAkhir: 81, color: "#2A3C8F" },
-  { formation: "WPA, UPA", well: "WPA-03ST", azAwal: 275, azAkhir: 242, incAwal: 65, incAkhir: 74, color: "#D31216" },
-  { formation: "WPA, UPA", well: "WPA-04", azAwal: 290, azAkhir: 262, incAwal: 51, incAkhir: 69, color: "#E39412" },
-  { formation: "WPA, UPA", well: "WPA-04ST", azAwal: 282, azAkhir: 264, incAwal: 57, incAkhir: 71, color: "#1AA392" },
-  { formation: "WPA, UPA", well: "UPA-15", azAwal: 262, azAkhir: 260, incAwal: 85, incAkhir: 83, color: "#3AABB0" },
-  { formation: "WPA, UPA", well: "UPA-15ST", azAwal: 260, azAkhir: 260, incAwal: 84, incAkhir: 84, color: "#D57A8A" },
-  { formation: "WPA, UPA", well: "UPA-16", azAwal: 283, azAkhir: 282, incAwal: 60, incAkhir: 73, color: "#A89888" },
-  { formation: "WPA, UPA", well: "UPA-16", azAwal: 282, azAkhir: 284, incAwal: 73, incAkhir: 80, color: "#8DAA14" }
+  { formation: "Formasi A", well: "Sumur 1", azAwal: 308, azAkhir: 248, incAwal: 57, incAkhir: 81, color: "#C4A15A" },
+  { formation: "Formasi A", well: "Sumur 2", azAwal: 342, azAkhir: 8, incAwal: 32, incAkhir: 73, color: "#A8B82E" },
+  { formation: "Formasi A", well: "Sumur 3", azAwal: 308, azAkhir: 248, incAwal: 57, incAkhir: 81, color: "#2A3C8F" },
+  { formation: "Formasi A", well: "Sumur 4", azAwal: 275, azAkhir: 242, incAwal: 65, incAkhir: 74, color: "#D31216" },
+  { formation: "Formasi A", well: "Sumur 5", azAwal: 290, azAkhir: 262, incAwal: 51, incAkhir: 69, color: "#E39412" },
+  { formation: "Formasi A", well: "Sumur 6", azAwal: 282, azAkhir: 264, incAwal: 57, incAkhir: 71, color: "#1AA392" },
+  { formation: "Formasi A", well: "Sumur 7", azAwal: 262, azAkhir: 260, incAwal: 85, incAkhir: 83, color: "#3AABB0" },
+  { formation: "Formasi A", well: "Sumur 8", azAwal: 260, azAkhir: 260, incAwal: 84, incAkhir: 84, color: "#D57A8A" },
+  { formation: "Formasi A", well: "Sumur 9", azAwal: 283, azAkhir: 282, incAwal: 60, incAkhir: 73, color: "#A89888" },
+  { formation: "Formasi A", well: "Sumur 10", azAwal: 282, azAkhir: 284, incAwal: 73, incAkhir: 80, color: "#8DAA14" }
 ];
 
 const state = {
@@ -1578,10 +1578,10 @@ function downloadTemplate() {
   }
   const rows = [
     ["Formasi", "Sumur", "Azimuth Awal", "Azimuth Akhir", "Inklinasi Awal", "Inklinasi Akhir"],
-    ["Parigi Top", "OOA-1", 236.16, 240.85, 28.75, 58.19],
-    ["Parigi Top", "OOA-2ST2", 151.69, 152.39, 42.2, 57.69],
-    ["Parigi Top", "OOA-3", 79.37, 283.01, 0.69, 16.42],
-    ["Parigi Top", "OOA-4", 0.33, 359.33, 46.41, 72.63]
+    ["Parigi Top", "Sumur 1", 236.16, 240.85, 28.75, 58.19],
+    ["Parigi Top", "Sumur 2", 151.69, 152.39, 42.2, 57.69],
+    ["Parigi Top", "Sumur 3", 79.37, 283.01, 0.69, 16.42],
+    ["Parigi Top", "Sumur 4", 0.33, 359.33, 46.41, 72.63]
   ];
   const book = XLSX.utils.book_new();
   const sheet = XLSX.utils.aoa_to_sheet(rows);
@@ -1722,9 +1722,9 @@ function init() {
     loadDataset(WPA, {
       resetStyle: true,
       incMax: 95,
-      caption: "Gambar 4.9. Inklinasi dan Azimuth di Lapangan WPA, UPA.",
+      caption: "Gambar contoh. Inklinasi dan Azimuth di Formasi A.",
       captionTouched: true,
-      status: "Contoh laporan WPA dan UPA dimuat."
+      status: "Contoh Formasi A dimuat."
     });
   });
   document.getElementById("map-apply").addEventListener("click", applyMapping);

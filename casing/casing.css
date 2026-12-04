@@ -1,4 +1,6 @@
-#csg-chart { cursor: default; }
+#csg-chart { cursor: grab; }
+#csg-chart { cursor: grab; }
+#csg-chart.dragging-formation-label { cursor: grabbing; }
 
 #csg-fm-fold > summary {
   font-size: 12px;

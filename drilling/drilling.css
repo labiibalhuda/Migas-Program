@@ -475,7 +475,7 @@
 }
 
 .ds-well-row {
-  grid-template-columns: auto 1fr auto auto;
+  grid-template-columns: auto minmax(70px, 1fr) 32px auto auto;
 }
 .ds-well-rename {
   width: 100%;
@@ -494,3 +494,71 @@
 .ds-well-select {
   padding: 4px;
 }
+
+/* Chart appearance panel */
+#ds-style .ds-style-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px 10px;
+}
+#ds-style .ds-style-grid label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 0;
+  font-size: 12px;
+  color: #334155;
+}
+#ds-style input[type="color"] {
+  width: 36px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid #cbd5e1;
+  border-radius: 4px;
+  background: #fff;
+  cursor: pointer;
+}
+#ds-style input[type="range"] {
+  width: 100%;
+  accent-color: #1f3a5f;
+}
+#ds-style .ds-style-val {
+  float: right;
+  font-size: 11px;
+  color: #64748b;
+  font-variant-numeric: tabular-nums;
+}
+#ds-style .check-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+
+/* Per-well curve colour control for a restrained, configurable legend. */
+#panel-drilling .ds-well-color {
+  width: 30px;
+  min-width: 30px;
+  height: 28px;
+  padding: 2px;
+  border: 1px solid var(--line, #d6dde6);
+  border-radius: 6px;
+  background: #fff;
+  cursor: pointer;
+}
+
+
+/* Always-visible custom drilling problem category manager */
+.ds-category-manager { display: block; margin: 14px 0; padding: 14px; border: 2px solid var(--accent, #64748b); border-radius: 10px; background: var(--panel-soft, #f8fafc); }
+.ds-category-manager h3 { margin: 0 0 6px; font-size: 15px; font-weight: 700; color: var(--text, #1f2937); }
+.ds-category-add { display: grid; grid-template-columns: minmax(0,1fr) 64px auto; gap: 8px; align-items: end; margin: 12px 0; }
+.ds-category-add input[type="color"] { width: 52px; height: 36px; padding: 2px; }
+.ds-problem-categories { display: grid; gap: 6px; margin-top: 8px; }
+.ds-problem-category { display: flex; align-items: center; gap: 9px; padding: 6px 8px; border: 1px solid var(--line, #e2e8f0); border-radius: 8px; background: var(--surface, #fff); }
+.ds-problem-swatch { width: 13px; height: 13px; border-radius: 4px; flex: 0 0 auto; }
+.ds-problem-category-name { flex: 1; min-width: 0; overflow-wrap: anywhere; font-size: 13px; }
+.ds-problem-shape { width: 22px; text-align: center; font-size: 17px; color: var(--text, #334155); }
+@media (max-width: 620px) { .ds-category-add { grid-template-columns: 1fr 58px; } .ds-category-add button { grid-column: 1 / -1; } }
+
+.ds-problem-color-edit { width: 34px; height: 28px; padding: 1px; border: 0; background: transparent; cursor: pointer; flex: 0 0 auto; }

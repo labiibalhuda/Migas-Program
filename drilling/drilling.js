@@ -1,6 +1,8 @@
 (function () {
   const STORAGE_KEY = "drilling-summary-v2";
-  const WELL_COLORS = ["#E8A317", "#B87333", "#F2D11A", "#F2B8C6", "#7EB8DA", "#45BF5D", "#9f1239", "#0284c7", "#7c3aed", "#0f766e"];
+  // Restrained, colour-blind-friendlier series palette: distinct without competing
+  // with the drilling-depth curve or event annotations.
+  const WELL_COLORS = ["#365F7D", "#66849A", "#687C70", "#8A7868", "#69738A", "#8B8790", "#527D7A", "#9A8061", "#65758B", "#7D8B80"];
   const FONT = "12px Arial, Helvetica, sans-serif";
   const FONT_BOLD = "700 12px Arial, Helvetica, sans-serif";
   const TITLE_FONT = '700 22px "Segoe UI", Arial, Helvetica, sans-serif';
@@ -12,8 +14,8 @@
   const AXIS = "#334155";
   const MUTED = "#64748b";
   const GRID = "#e5eaf0";
-  const PALETTE = ["#ea580c", "#d946ef", "#9f1239", "#dc2626", "#0284c7", "#be123c", "#0f766e", "#7c3aed", "#ca8a04", "#1d4ed8"];
-  const FM_COLORS = ["#7A3412", "#2E8B3C", "#3A3A3A", "#8FB56A", "#00B7CE", "#123C48", "#1B6FCB", "#E0A820"];
+  const PALETTE = ["#8A6F3D", "#8B6262", "#557B73", "#687B91", "#806D8C", "#8A765F", "#5F7E8A", "#7C8062", "#8B6F7B", "#66758A"];
+  const FM_COLORS = ["#8B9AA8", "#A6B0A4", "#B5A99B", "#8EA7A2", "#A6A0B2", "#9BA8B5", "#B5A68E", "#9BA99A"];
   const CATEGORIES = [
     { name: "Tight Spot/Overpull/Stall", color: "#d1a400" },
     { name: "Stuck Pipe", color: "#dc2626" },
@@ -25,6 +27,94 @@
     "tight spot/overpull/stall": ["#d946ef"],
     "loss": ["#ea580c"]
   };
+
+  // Chart appearance. Every value is explicit so a saved project stays stable
+  // even when a preset is later edited.
+  const DEFAULT_CHART_STYLE = {
+    preset: "professional",
+    line: "#1f3a5f",
+    lineWidth: 2.2,
+    dash: "solid",
+    grid: "#eef1f5",
+    bg: "#ffffff",
+    axis: "#334155",
+    title: "#0f172a",
+    frame: "#d6dde6",
+    legend: true,
+    legendText: "#334155",
+    legendSize: 12,
+    markers: "muted"
+  };
+
+  const CHART_STYLE_PRESETS = {
+    professional: { ...DEFAULT_CHART_STYLE },
+    grayscale: {
+      preset: "grayscale",
+      line: "#1f2937", lineWidth: 2.2, dash: "solid",
+      grid: "#eeeeee", bg: "#ffffff", axis: "#374151", title: "#111827",
+      frame: "#cbd5e1", legend: true, legendText: "#374151", legendSize: 12,
+      markers: "muted"
+    },
+    soft: {
+      preset: "soft",
+      line: "#3f5d7d", lineWidth: 2, dash: "solid",
+      grid: "#f1f4f8", bg: "#fcfdfe", axis: "#475569", title: "#1e293b",
+      frame: "#dbe3ec", legend: true, legendText: "#475569", legendSize: 12,
+      markers: "muted"
+    },
+    vivid: {
+      preset: "vivid",
+      line: DEPTH_COLOR, lineWidth: 2.6, dash: "dashed",
+      grid: GRID, bg: "#ffffff", axis: AXIS, title: TITLE_COLOR,
+      frame: "#cbd5e1", legend: true, legendText: AXIS, legendSize: 12,
+      markers: "original"
+    }
+  };
+
+  const CHART_STYLE_FIELDS = ["preset", "line", "lineWidth", "dash", "grid", "bg",
+    "axis", "title", "frame", "legend", "legendText", "legendSize", "markers"];
+
+  function normalizeChartStyle(raw) {
+    const next = { ...DEFAULT_CHART_STYLE };
+    if (raw && typeof raw === "object") {
+      CHART_STYLE_FIELDS.forEach((key) => {
+        if (raw[key] != null && raw[key] !== "") next[key] = raw[key];
+      });
+      next.legend = raw.legend !== false;
+      next.lineWidth = Math.min(8, Math.max(0.5, Number(next.lineWidth) || DEFAULT_CHART_STYLE.lineWidth));
+      next.legendSize = Math.min(20, Math.max(8, Number(next.legendSize) || DEFAULT_CHART_STYLE.legendSize));
+      if (next.dash !== "dashed") next.dash = "solid";
+      if (next.markers !== "original") next.markers = "muted";
+      if (!CHART_STYLE_PRESETS[next.preset]) next.preset = "custom";
+    }
+    return next;
+  }
+
+  function chartStyle() {
+    return normalizeChartStyle(state.chartStyle);
+  }
+
+  function hexRgb(value) {
+    const match = /^#?([0-9a-f]{6})$/i.exec(String(value || "").trim());
+    if (!match) return null;
+    const n = parseInt(match[1], 16);
+    return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+  }
+
+  // Blend a saturated category colour toward slate so markers read as
+  // annotations rather than competing with the curve.
+  function mutedColor(value) {
+    const rgb = hexRgb(value);
+    const base = [100, 116, 139];
+    if (!rgb) return value;
+    const mix = rgb.map((c, i) => Math.round(c * 0.30 + base[i] * 0.70));
+    return `rgb(${mix[0]}, ${mix[1]}, ${mix[2]})`;
+  }
+
+  function styleColor(value) {
+    if (chartStyle().markers !== "muted") return value;
+    return mutedColor(value);
+  }
 
   const state = {
     title: "Time vs Depth",
@@ -43,6 +133,7 @@
     showFormations: true,
     symbolSize: 9,
     colorRevision: 0,
+    chartStyle: { ...DEFAULT_CHART_STYLE },
     legendOff: { depth: false, categories: {} },
     spread: false,
     spreadOrder: [],
@@ -50,11 +141,24 @@
     formations: [],
     progress: [],
     events: [],
+    customCategories: [],
     // multi-well
     viewMode: "single", // single | compare
     activeWellId: "",
     wells: []
   };
+
+  const AUTO_CATEGORY_SHAPES = ["diamond", "hexagon", "triangle", "square", "star", "circle"];
+
+  function categoryCatalog() {
+    const custom = Array.isArray(state.customCategories) ? state.customCategories : [];
+    return CATEGORIES.concat(custom.filter((item) => item && String(item.name || "").trim()).map((item, index) => ({
+      name: String(item.name).trim(),
+      color: normalizeColor(item.color),
+      icon: item.icon || AUTO_CATEGORY_SHAPES[index % AUTO_CATEGORY_SHAPES.length],
+      custom: true
+    })));
+  }
 
   const selectedEvents = new Set();
   let selectAnchor = -1;
@@ -304,6 +408,7 @@
             (active ? "<span class=\"ds-well-badge\">aktif</span>" : "") +
           "</button>" +
           "<input type=\"text\" class=\"ds-well-rename\" data-well-rename=\"" + esc(w.id) + "\" value=\"" + esc(w.name || "Sumur") + "\" spellcheck=\"false\" autocomplete=\"off\" title=\"Ganti nama sumur\" />" +
+          "<input type=\"color\" class=\"ds-well-color\" data-well-color=\"" + esc(w.id) + "\" value=\"" + esc(normalizeColor(w.color || "#365F7D")) + "\" aria-label=\"Warna garis sumur " + esc(w.name || "Sumur") + "\" title=\"Warna garis sumur\" />" +
           "<label class=\"ds-well-vis\" title=\"Tampilkan di mode Bandingkan\">" +
             "<input type=\"checkbox\" data-well-vis=\"" + esc(w.id) + "\" " + visChecked + " />" +
           "</label>" +
@@ -533,9 +638,18 @@
     return { fromEvents: true, points };
   }
 
+  // Sort chronologically by day, but preserve the user's row order when
+  // multiple records share the same day. Depth is never a tie-breaker.
+  function sortByDayPreservingInputOrder(points) {
+    return points
+      .map((point, index) => ({ point, index }))
+      .sort((a, b) => a.point.day - b.point.day || a.index - b.index)
+      .map((entry) => entry.point);
+  }
+
   function depthAt(day, points) {
     if (!points.length || day == null) return null;
-    const sorted = points.slice().sort((a, b) => a.day - b.day || a.depth - b.depth);
+    const sorted = sortByDayPreservingInputOrder(points);
     if (day <= sorted[0].day) return sorted[0].depth;
     const last = sorted[sorted.length - 1];
     if (day >= last.day) return last.depth;
@@ -813,7 +927,7 @@
         nameW = Math.max(nameW, textWidth(FONT, item.name || "Formasi") + 16);
       });
       nameW = Math.min(200, nameW);
-      fm = { colorX: 16, colorW: 28, nameX: 52, nameW, items: formations };
+      fm = { colorX: 16, colorW: 28, nameX: 52, nameW, items: formations.map((item) => ({ ...item, color: styleColor(item.color) })) };
       x = 52 + nameW + 24;
     }
     let casing = null;
@@ -960,10 +1074,9 @@
   }
 
   function plottedEvents() {
-    return viewEvents()
+    return sortByDayPreservingInputOrder(viewEvents()
       .filter((item) => item.day != null && chartDepth(item) != null)
-      .map((item) => ({ ...item, depth: chartDepth(item) }))
-      .sort((a, b) => a.day - b.day || a.depth - b.depth);
+      .map((item) => ({ ...item, depth: chartDepth(item) })));
   }
 
   function dayLabel(day) {
@@ -974,12 +1087,14 @@
   function categoryIcon(name) {
     const key = normCat(name);
     if (!key) return "";
+    const definition = categoryCatalog().find((entry) => normCat(entry.name) === key);
+    if (definition && definition.custom && definition.icon) return definition.icon;
     if (key.includes("stuck")) return "stuck";
     if (key.includes("pack")) return "pack";
     if (key.includes("loss") || key.includes("lost")) return "loss";
     if (key.includes("tight") || key.includes("overpull") || key.includes("stall")) return "overpull";
     if (key.includes("tool")) return "tool";
-    return "";
+    return definition && definition.icon ? definition.icon : "";
   }
 
   function paintProblemIcon(ctx, x, y, radius, color, icon) {
@@ -1027,9 +1142,20 @@
       ctx.lineTo(x + h * 0.55, y + h * 0.38);
       ctx.lineTo(x - h * 0.55, y + h * 0.38);
       ctx.closePath();
-    } else if (icon === "pack") {
+    } else if (icon === "pack" || icon === "square") {
       const s = radius * 0.9;
       ctx.rect(x - s, y - s, s * 2, s * 2);
+    } else if (icon === "diamond" || icon === "triangle" || icon === "hexagon" || icon === "star") {
+      const sides = icon === "triangle" ? 3 : icon === "hexagon" ? 6 : icon === "star" ? 10 : 4;
+      ctx.beginPath();
+      for (let i = 0; i < sides; i += 1) {
+        const angle = -Math.PI / 2 + (i * Math.PI * 2) / sides;
+        const r = icon === "star" && i % 2 ? radius * 0.48 : radius * 1.12;
+        const px = x + Math.cos(angle) * r;
+        const py = y + Math.sin(angle) * r;
+        if (i) ctx.lineTo(px, py); else ctx.moveTo(px, py);
+      }
+      ctx.closePath();
     } else {
       ctx.arc(x, y, radius, 0, Math.PI * 2);
     }
@@ -1078,9 +1204,14 @@
     return placed;
   }
 
+  function legendTextFont() {
+    return String(chartStyle().legendSize) + "px Arial, Helvetica, sans-serif";
+  }
+
   function legendLayout(items, left, width) {
     const gap = 18;
     const metrics = legendMetrics();
+    const font = legendTextFont();
     const rows = [[]];
     let used = 0;
     const centerRow = (row) => {
@@ -1090,7 +1221,7 @@
       row.forEach((item) => { item.x += shift; });
     };
     items.forEach((item) => {
-      const w = metrics.swatch + 4 + textWidth(FONT, item.label);
+      const w = metrics.swatch + 4 + textWidth(font, item.label);
       const row = rows[rows.length - 1];
       if (row.length && used + gap + w > width) {
         centerRow(row);
@@ -1179,9 +1310,7 @@
     }
     if (side.casing) placeCasing(side.casing, yOf, plotTop);
 
-    const curve = curveInfo.points
-      .slice()
-      .sort((a, b) => a.day - b.day || a.depth - b.depth)
+    const curve = sortByDayPreservingInputOrder(curveInfo.points)
       .map((item) => ({ x: xOf(item.day), y: yOf(item.depth) }));
     const multiCurves = [];
     if (state.viewMode === "compare") {
@@ -1193,18 +1322,18 @@
           (w.events || []).filter((item) => item.day != null && chartDepth(item) != null)
             .forEach((item) => pts.push({ day: item.day, depth: chartDepth(item) }));
         }
-        pts.sort((a, b) => a.day - b.day || a.depth - b.depth);
+        const orderedPts = sortByDayPreservingInputOrder(pts);
         multiCurves.push({
           name: w.name || "Sumur",
           color: w.color || DEPTH_COLOR,
-          points: pts.map((item) => ({ x: xOf(item.day), y: yOf(item.depth) }))
+          points: orderedPts.map((item) => ({ x: xOf(item.day), y: yOf(item.depth) }))
         });
       });
     }
     const markers = placeMarkers(markersIn.map((item) => ({
       x: xOf(item.day),
       y: yOf(item.depth),
-      color: normalizeColor(item.color),
+      color: styleColor(normalizeColor(item.color)),
       icon: categoryIcon(item.category)
     })));
 
@@ -1216,7 +1345,7 @@
       seen.add(key);
       categories.push({
         label: (item.category || "").trim() || "Masalah",
-        color: normalizeColor(item.color),
+        color: styleColor(normalizeColor(item.color)),
         icon: categoryIcon(item.category)
       });
     });
@@ -1231,7 +1360,7 @@
           legendItems.push({
             type: "depth",
             label: item.name || "Sumur",
-            color: item.color || DEPTH_COLOR
+            color: styleColor(item.color || DEPTH_COLOR)
           });
         });
       } else {
@@ -1249,7 +1378,10 @@
       icon: item.icon
     }));
 
-    const legend = legendLayout(legendItems, plotLeft, plotW);
+    const legendOffByStyle = !chartStyle().legend;
+    const legend = legendOffByStyle
+      ? { rows: [], height: 0, pitch: 22, swatch: 28, radius: 7 }
+      : legendLayout(legendItems, plotLeft, plotW);
     let legendTop = plotBottom + dayLabelDrop + 8;
     let y = legendTop + legend.height + 20;
     if (side.casing) {
@@ -1285,17 +1417,19 @@
   }
 
   function paintLegend(ctx, figure) {
+    const skin = chartStyle();
     const pitch = figure.legend.pitch || 22;
     const swatch = figure.legend.swatch || 28;
     const radius = figure.legend.radius || 7;
+    const legendFont = String(skin.legendSize) + "px Arial, Helvetica, sans-serif";
     figure.legend.rows.forEach((row, rowIndex) => {
       const y = figure.legendTop + rowIndex * pitch + pitch / 2;
       row.forEach((item) => {
         ctx.save();
         if (item.type === "depth") {
-          ctx.strokeStyle = item.color || DEPTH_COLOR;
-          ctx.lineWidth = 2.4;
-          ctx.setLineDash(item.color ? [] : [7, 4]);
+          ctx.strokeStyle = item.color || skin.line;
+          ctx.lineWidth = Math.max(1.4, skin.lineWidth - 0.4);
+          ctx.setLineDash(item.color ? [] : (skin.dash === "dashed" ? [7, 4] : []));
           ctx.beginPath();
           ctx.moveTo(item.x, y);
           ctx.lineTo(item.x + Math.min(22, swatch - 6), y);
@@ -1304,8 +1438,8 @@
           paintProblemIcon(ctx, item.x + swatch / 2, y, radius, item.color, item.icon);
         }
         ctx.restore();
-        ctx.fillStyle = AXIS;
-        ctx.font = FONT;
+        ctx.fillStyle = skin.legendText;
+        ctx.font = legendFont;
         ctx.textAlign = "left";
         ctx.textBaseline = "middle";
         ctx.fillText(item.label, item.x + swatch + 4, y);
@@ -1513,10 +1647,11 @@
   }
 
   function paint(ctx, figure) {
-    ctx.fillStyle = "#ffffff";
+    const skin = chartStyle();
+    ctx.fillStyle = skin.bg;
     ctx.fillRect(0, 0, figure.w, figure.h);
     if (figure.empty) {
-      ctx.fillStyle = MUTED;
+      ctx.fillStyle = skin.axis;
       ctx.font = "16px Arial, Helvetica, sans-serif";
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
@@ -1524,12 +1659,12 @@
       return;
     }
 
-    ctx.fillStyle = TITLE_COLOR;
+    ctx.fillStyle = skin.title;
     ctx.font = TITLE_FONT;
     ctx.textAlign = "center";
     ctx.textBaseline = "top";
     figure.titleLines.forEach((line, index) => ctx.fillText(line, figure.center, 14 + index * 28));
-    ctx.fillStyle = MUTED;
+    ctx.fillStyle = skin.axis;
     ctx.font = SUB_FONT;
     const subTop = 14 + figure.titleLines.length * 28;
     figure.subLines.forEach((line, index) => ctx.fillText(line, figure.center, subTop + index * 18));
@@ -1540,7 +1675,7 @@
     ctx.beginPath();
     ctx.rect(figure.plotLeft, figure.plotTop, figure.plotW, figure.plotH);
     ctx.clip();
-    ctx.strokeStyle = GRID;
+    ctx.strokeStyle = skin.grid;
     ctx.lineWidth = 1;
     figure.depthTicks.forEach((tick) => {
       ctx.beginPath();
@@ -1561,9 +1696,9 @@
         if (!curve.points || !curve.points.length) return;
         ctx.beginPath();
         curve.points.forEach((point, index) => (index ? ctx.lineTo(point.x, point.y) : ctx.moveTo(point.x, point.y)));
-        ctx.setLineDash([]);
-        ctx.lineWidth = 2.6;
-        ctx.strokeStyle = curve.color || DEPTH_COLOR;
+        ctx.setLineDash(skin.dash === "dashed" ? [8, 5] : []);
+        ctx.lineWidth = skin.lineWidth;
+        ctx.strokeStyle = skin.markers === "muted" ? mutedColor(curve.color || DEPTH_COLOR) : (curve.color || DEPTH_COLOR);
         ctx.lineJoin = "round";
         ctx.lineCap = "round";
         ctx.stroke();
@@ -1571,17 +1706,17 @@
     } else if (figure.showDepth && figure.curve.length >= 2) {
       ctx.beginPath();
       figure.curve.forEach((point, index) => (index ? ctx.lineTo(point.x, point.y) : ctx.moveTo(point.x, point.y)));
-      ctx.setLineDash([8, 5]);
-      ctx.lineWidth = 2.4;
-      ctx.strokeStyle = DEPTH_COLOR;
+      ctx.setLineDash(skin.dash === "dashed" ? [8, 5] : []);
+      ctx.lineWidth = skin.lineWidth;
+      ctx.strokeStyle = skin.line;
       ctx.lineJoin = "round";
       ctx.lineCap = "round";
       ctx.stroke();
     } else if (figure.showDepth && figure.curve.length === 1) {
       const point = figure.curve[0];
-      ctx.setLineDash([8, 5]);
-      ctx.lineWidth = 2.4;
-      ctx.strokeStyle = DEPTH_COLOR;
+      ctx.setLineDash(skin.dash === "dashed" ? [8, 5] : []);
+      ctx.lineWidth = skin.lineWidth;
+      ctx.strokeStyle = skin.line;
       ctx.beginPath();
       ctx.moveTo(point.x - 10, point.y);
       ctx.lineTo(point.x + 10, point.y);
@@ -1589,7 +1724,7 @@
     }
     ctx.restore();
 
-    ctx.strokeStyle = "#cbd5e1";
+    ctx.strokeStyle = skin.frame;
     ctx.lineWidth = 1;
     ctx.setLineDash([]);
     ctx.strokeRect(crisp(figure.plotLeft), crisp(figure.plotTop), figure.plotW, figure.plotH);
@@ -1602,20 +1737,20 @@
     ctx.save();
     ctx.translate(figure.depthLabelX || 16, (figure.plotTop + figure.plotBottom) / 2);
     ctx.rotate(-Math.PI / 2);
-    ctx.fillStyle = AXIS;
+    ctx.fillStyle = skin.axis;
     ctx.font = FONT_BOLD;
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     ctx.fillText(`Depth (${depthUnitLabel()})`, 0, 0);
     ctx.restore();
 
-    ctx.fillStyle = AXIS;
+    ctx.fillStyle = skin.axis;
     ctx.font = FONT;
     ctx.textAlign = "right";
     ctx.textBaseline = "middle";
     figure.depthTicks.forEach((tick) => ctx.fillText(tick.label, figure.plotLeft - 8, tick.y));
 
-    ctx.fillStyle = AXIS;
+    ctx.fillStyle = skin.axis;
     ctx.font = FONT;
     figure.dayTicks.forEach((tick) => {
       if (tick.rotate) {
@@ -1682,7 +1817,7 @@
       }
     });
     const ordered = [];
-    CATEGORIES.forEach((entry) => {
+    categoryCatalog().forEach((entry) => {
       const found = present.get(normCat(entry.name));
       if (found) ordered.push(found);
     });
@@ -2182,7 +2317,7 @@
       group.label = (item.category || "").trim() || "Tanpa kategori";
     });
     const ordered = [];
-    CATEGORIES.forEach((entry) => {
+    categoryCatalog().forEach((entry) => {
       const group = groups.get(normCat(entry.name));
       if (group) ordered.push(group);
     });
@@ -2397,10 +2532,10 @@
 
   function categoryOptions(value) {
     const current = (value || "").trim();
-    const known = CATEGORIES.some((entry) => entry.name === current);
+    const known = categoryCatalog().some((entry) => normCat(entry.name) === normCat(current));
     const mark = (name) => name === current ? " selected" : "";
     const extra = current && !known ? `<option value="${esc(current)}" selected>${esc(current)}</option>` : "";
-    const options = CATEGORIES.map((entry) => `<option value="${esc(entry.name)}"${mark(entry.name)}>${esc(entry.name)}</option>`).join("");
+    const options = categoryCatalog().map((entry) => `<option value="${esc(entry.name)}"${mark(entry.name)}>${esc(entry.name)}</option>`).join("");
     return `<option value=""${current ? "" : " selected"}>Pilih kategori</option>${extra}${options}`;
   }
 
@@ -2670,6 +2805,7 @@
     renderFormations();
     fillCasingSelect();
     renderWellList();
+    renderProblemCategories();
   }
 
   function focusPending() {
@@ -2705,7 +2841,7 @@
   }
 
   function officialColor(name) {
-    const preset = CATEGORIES.find((entry) => normCat(entry.name) === normCat(name));
+    const preset = categoryCatalog().find((entry) => normCat(entry.name) === normCat(name));
     return preset ? preset.color : "";
   }
 
@@ -2870,15 +3006,15 @@
   function sampleData() {
     const data = {
       title: "Time vs Depth",
-      well: "OOA-3",
-      subtitle: "PERTAMINA PHE ONWJ | Rig PVD 3",
+      well: "Sumur 3",
+      subtitle: "Contoh proyek | Rig contoh",
       td: 10303,
       tdTvd: 6824,
       endDay: 163,
       decimalComma: true,
       depthMode: "md",
       casingWellId: "",
-      casingWellName: "OOA-3",
+      casingWellName: "Sumur 3",
       formations: [
         layer("Pre Parigi", 0, 1500, FM_COLORS[0]),
         layer("Parigi", 1500, 1900, FM_COLORS[1]),
@@ -2939,12 +3075,16 @@
     state.showFormations = data.showFormations !== false;
     state.symbolSize = clampSymbolSize(data.symbolSize);
     state.colorRevision = Number(data.colorRevision) || 0;
+    if (data.chartStyle) state.chartStyle = normalizeChartStyle(data.chartStyle);
     state.legendOff = normalizeLegendOff(data.legendOff);
     state.spread = data.spread === true;
     state.spreadOrder = Array.isArray(data.spreadOrder) ? data.spreadOrder.filter((id) => typeof id === "string" && id) : [];
     state.spreadSort = data.spreadSort === "asc" || data.spreadSort === "desc" ? data.spreadSort : "";
     state.formations = data.formations || [];
     state.progress = data.progress || [];
+    state.customCategories = Array.isArray(data.customCategories) ? data.customCategories
+      .filter((item) => item && String(item.name || "").trim() && !CATEGORIES.some((base) => normCat(base.name) === normCat(item.name)))
+      .map((item, index) => ({ name: String(item.name).trim(), color: normalizeColor(item.color), icon: item.icon || AUTO_CATEGORY_SHAPES[index % AUTO_CATEGORY_SHAPES.length] })) : [];
     state.events = data.events || [];
     state.viewMode = data.viewMode === "compare" ? "compare" : "single";
     if (Array.isArray(data.wells) && data.wells.length) {
@@ -3048,6 +3188,154 @@
     if (single) single.setAttribute("aria-pressed", state.viewMode === "single" ? "true" : "false");
     if (compare) compare.setAttribute("aria-pressed", state.viewMode === "compare" ? "true" : "false");
     renderWellList();
+    syncStylePanel();
+  }
+
+  // ---- chart appearance panel -------------------------------------------
+  const STYLE_PANEL_HTML = `
+    <h2>Gaya chart</h2>
+    <p class="micro">Atur tampilan grafik: kurva, warna sumur, grid, latar, sumbu, judul, legenda, dan penanda masalah. Palet bawaan dibuat lebih tenang agar data utama lebih mudah dibaca. Semua pilihan disimpan bersama proyek.</p>
+    <label>Preset
+      <select id="ds-style-preset">
+        <option value="professional">Professional</option>
+        <option value="grayscale">Cetak abu-abu</option>
+        <option value="soft">Lembut</option>
+        <option value="vivid">Warna penuh (lama)</option>
+        <option value="custom">Kustom</option>
+      </select>
+    </label>
+    <div class="ds-style-grid">
+      <label>Garis kurva
+        <input type="color" id="ds-style-line" aria-label="Warna garis kurva" />
+      </label>
+      <label>Grid
+        <input type="color" id="ds-style-grid" aria-label="Warna grid" />
+      </label>
+      <label>Latar
+        <input type="color" id="ds-style-bg" aria-label="Warna latar" />
+      </label>
+      <label>Teks sumbu
+        <input type="color" id="ds-style-axis" aria-label="Warna teks sumbu" />
+      </label>
+      <label>Judul
+        <input type="color" id="ds-style-title" aria-label="Warna judul" />
+      </label>
+      <label>Bingkai
+        <input type="color" id="ds-style-frame" aria-label="Warna bingkai plot" />
+      </label>
+      <label>Teks legenda
+        <input type="color" id="ds-style-legend-text" aria-label="Warna teks legenda" />
+      </label>
+    </div>
+    <label>Ketebalan garis <span class="ds-style-val" id="ds-style-width-val"></span>
+      <input type="range" id="ds-style-width" min="0.5" max="6" step="0.1" />
+    </label>
+    <label>Gaya garis
+      <select id="ds-style-dash">
+        <option value="solid">Garis penuh</option>
+        <option value="dashed">Garis putus-putus</option>
+      </select>
+    </label>
+    <label>Ukuran teks legenda <span class="ds-style-val" id="ds-style-legend-size-val"></span>
+      <input type="range" id="ds-style-legend-size" min="8" max="18" step="1" />
+    </label>
+    <label class="check-line">
+      <input id="ds-style-legend" type="checkbox" checked />
+      Tampilkan legenda
+    </label>
+    <label>Warna penanda masalah
+      <select id="ds-style-markers">
+        <option value="muted">Lembut (selaras)</option>
+        <option value="original">Asli (kontras tinggi)</option>
+      </select>
+    </label>
+    <button type="button" class="btn ghost wide" id="ds-style-reset">Kembalikan ke Professional</button>
+  `;
+
+  function mountStylePanel() {
+    const panel = document.querySelector("#panel-drilling .panel");
+    if (!panel || document.getElementById("ds-style")) return;
+    const section = document.createElement("section");
+    section.id = "ds-style";
+    section.innerHTML = STYLE_PANEL_HTML;
+    const sample = document.getElementById("ds-sample");
+    const anchor = sample ? sample.closest("section") : null;
+    if (anchor && anchor.parentNode === panel) panel.insertBefore(section, anchor);
+    else panel.appendChild(section);
+
+    const setStyle = (patch) => {
+      state.chartStyle = normalizeChartStyle({ ...chartStyle(), ...patch });
+      persist();
+      requestDraw();
+    };
+    const onInput = (id, key, read) => {
+      const el = document.getElementById(id);
+      if (!el) return;
+      el.addEventListener("input", () => setStyle({ [key]: read(el), preset: "custom" }));
+      el.addEventListener("change", () => setStyle({ [key]: read(el), preset: "custom" }));
+    };
+    const preset = document.getElementById("ds-style-preset");
+    preset.addEventListener("change", () => {
+      const chosen = preset.value;
+      if (chosen === "custom") { setStyle({ preset: "custom" }); return; }
+      const base = CHART_STYLE_PRESETS[chosen];
+      if (!base) return;
+      state.chartStyle = normalizeChartStyle({ ...base, preset: chosen });
+      persist();
+      syncStylePanel();
+      requestDraw();
+    });
+    onInput("ds-style-line", "line", (el) => el.value);
+    onInput("ds-style-grid", "grid", (el) => el.value);
+    onInput("ds-style-bg", "bg", (el) => el.value);
+    onInput("ds-style-axis", "axis", (el) => el.value);
+    onInput("ds-style-title", "title", (el) => el.value);
+    onInput("ds-style-frame", "frame", (el) => el.value);
+    onInput("ds-style-legend-text", "legendText", (el) => el.value);
+    onInput("ds-style-width", "lineWidth", (el) => Number(el.value));
+    onInput("ds-style-legend-size", "legendSize", (el) => Number(el.value));
+    onInput("ds-style-dash", "dash", (el) => el.value);
+    onInput("ds-style-markers", "markers", (el) => el.value);
+    const legend = document.getElementById("ds-style-legend");
+    if (legend) {
+      legend.addEventListener("change", () => setStyle({ legend: legend.checked }));
+    }
+    const reset = document.getElementById("ds-style-reset");
+    if (reset) {
+      reset.addEventListener("click", () => {
+        state.chartStyle = normalizeChartStyle({ ...CHART_STYLE_PRESETS.professional });
+        persist();
+        syncStylePanel();
+        requestDraw();
+      });
+    }
+    syncStylePanel();
+  }
+
+  function syncStylePanel() {
+    const skin = chartStyle();
+    const set = (id, value) => {
+      const el = document.getElementById(id);
+      if (el && el.value !== String(value)) el.value = String(value);
+    };
+    set("ds-style-preset", skin.preset);
+    set("ds-style-line", skin.line);
+    set("ds-style-grid", skin.grid);
+    set("ds-style-bg", skin.bg);
+    set("ds-style-axis", skin.axis);
+    set("ds-style-title", skin.title);
+    set("ds-style-frame", skin.frame);
+    set("ds-style-legend-text", skin.legendText);
+    set("ds-style-width", skin.lineWidth);
+    set("ds-style-dash", skin.dash);
+    set("ds-style-legend-size", skin.legendSize);
+    set("ds-style-markers", skin.markers);
+    const legend = document.getElementById("ds-style-legend");
+    if (legend) legend.checked = skin.legend !== false;
+    const widthVal = document.getElementById("ds-style-width-val");
+    if (widthVal) widthVal.textContent = Number(skin.lineWidth).toFixed(1) + " px";
+    const sizeVal = document.getElementById("ds-style-legend-size-val");
+    if (sizeVal) sizeVal.textContent = skin.legendSize + " px";
   }
 
   function persist() {
@@ -3147,6 +3435,7 @@
       showFormations: data.showFormations,
       symbolSize: data.symbolSize,
       colorRevision: data.colorRevision,
+      chartStyle: normalizeChartStyle(data.chartStyle),
       legendOff: data.legendOff,
       spread: data.spread,
       spreadOrder: data.spreadOrder,
@@ -3192,6 +3481,7 @@
       showFormations: state.showFormations,
       symbolSize: state.symbolSize,
       colorRevision: state.colorRevision,
+      chartStyle: chartStyle(),
       legendOff: normalizeLegendOff(state.legendOff),
       spread: state.spread,
       spreadOrder: state.spreadOrder.slice(),
@@ -3199,6 +3489,7 @@
       formations: state.formations,
       progress: state.progress,
       events: state.events,
+      customCategories: state.customCategories.map((item) => ({ name: item.name, color: item.color, icon: item.icon })),
       viewMode: state.viewMode,
       activeWellId: state.activeWellId,
       wells: state.wells.map((w) => ({
@@ -3307,7 +3598,7 @@
     persist();
     renderAll();
     requestDraw();
-    setStatus("Contoh OOA-3 dimuat. Formasi contoh hanya untuk tampilan. Casing mengikuti sumur OOA-3 bila sudah ada di Casing Setting Depth.");
+    setStatus("Contoh Sumur 3 dimuat. Formasi contoh hanya untuk tampilan. Casing mengikuti Sumur 3 bila sudah ada di Casing Setting Depth.");
   }
 
   function clearAll() {
@@ -3567,6 +3858,79 @@
     setStatus(rows.length === 1 ? "1 masalah ditempel." : `${rows.length} masalah ditempel.`);
   }
 
+  function setCategoryStatus(message) {
+    const status = document.getElementById("ds-category-status");
+    if (status) status.textContent = message || "";
+  }
+
+  function renderProblemCategories() {
+    const host = document.getElementById("ds-problem-categories");
+    if (!host) return;
+    host.innerHTML = state.customCategories.length ? state.customCategories.map((item, index) =>
+      `<div class="ds-problem-category" data-custom-category="${index}">
+        <input class="ds-problem-color-edit" type="color" data-edit-category-color="${index}" value="${esc(item.color)}" aria-label="Ubah warna ${esc(item.name)}" />
+        <span class="ds-problem-category-name">${esc(item.name)}</span>
+        <span class="ds-problem-shape" title="Simbol legenda otomatis">${({diamond:"◆",hexagon:"⬢",triangle:"▲",square:"■",star:"★",circle:"●"})[item.icon] || "●"}</span>
+        <button type="button" class="btn ghost" data-remove-category="${index}" aria-label="Hapus kategori ${esc(item.name)}">Hapus</button>
+      </div>`).join("") : '<p class="micro">Belum ada kategori tambahan.</p>';
+  }
+
+  function addProblemCategory() {
+    const nameInput = document.getElementById("ds-problem-name");
+    const colorInput = document.getElementById("ds-problem-color");
+    const name = String(nameInput && nameInput.value || "").trim();
+    if (!name) { setCategoryStatus("Masukkan nama masalah terlebih dahulu."); return; }
+    if (categoryCatalog().some((item) => normCat(item.name) === normCat(name))) {
+      setCategoryStatus("Nama kategori sudah tersedia."); return;
+    }
+    const usedIcons = new Set(state.customCategories.map((item) => item.icon));
+    const icon = AUTO_CATEGORY_SHAPES.find((shape) => !usedIcons.has(shape)) || AUTO_CATEGORY_SHAPES[state.customCategories.length % AUTO_CATEGORY_SHAPES.length];
+    state.customCategories.push({ name, color: normalizeColor(colorInput && colorInput.value), icon });
+    persist();
+    renderProblemCategories();
+    renderList("event");
+    const bulk = document.getElementById("ds-bulk-category");
+    if (bulk) bulk.innerHTML = `<option value="">Pilih kategori</option>${categoryCatalog().map((item) => `<option value="${esc(item.name)}">${esc(item.name)}</option>`).join("")}`;
+    if (nameInput) nameInput.value = "";
+    setCategoryStatus("Kategori ditambahkan. Simbol dan warna otomatis tersedia pada legenda.");
+    requestDraw();
+  }
+
+  function updateProblemCategoryColor(index, value) {
+    const item = state.customCategories[index];
+    if (!item) return;
+    item.color = normalizeColor(value);
+    const key = normCat(item.name);
+    state.events.forEach((event) => { if (normCat(event.category) === key) event.color = item.color; });
+    (state.wells || []).forEach((well) => (well.events || []).forEach((event) => {
+      if (normCat(event.category) === key) event.color = item.color;
+    }));
+    persist();
+    renderProblemCategories();
+    renderList("event");
+    requestDraw();
+    setCategoryStatus("Warna kategori diperbarui untuk seluruh event dengan kategori ini.");
+  }
+
+  function removeProblemCategory(index) {
+    const item = state.customCategories[index];
+    if (!item) return;
+    const usedInActive = state.events.some((event) => normCat(event.category) === normCat(item.name));
+    const usedInOtherWell = (state.wells || []).some((well) => (well.events || []).some((event) => normCat(event.category) === normCat(item.name)));
+    if (usedInActive || usedInOtherWell) {
+      setCategoryStatus("Kategori masih dipakai oleh data masalah pada salah satu sumur. Ubah kategori event terlebih dahulu sebelum menghapusnya.");
+      return;
+    }
+    state.customCategories.splice(index, 1);
+    persist();
+    renderProblemCategories();
+    renderList("event");
+    const bulk = document.getElementById("ds-bulk-category");
+    if (bulk) bulk.innerHTML = `<option value="">Pilih kategori</option>${categoryCatalog().map((entry) => `<option value="${esc(entry.name)}">${esc(entry.name)}</option>`).join("")}`;
+    setCategoryStatus("Kategori dihapus.");
+    requestDraw();
+  }
+
   function bind() {
     ["ds-progress", "ds-events", "ds-formations"].forEach((id) => {
       const host = document.getElementById(id);
@@ -3645,9 +4009,25 @@
       });
     }
     document.getElementById("ds-add-event").addEventListener("click", () => addItem("event"));
+    const addCategory = document.getElementById("ds-problem-add");
+    if (addCategory) addCategory.addEventListener("click", addProblemCategory);
+    const categoryHost = document.getElementById("ds-problem-categories");
+    if (categoryHost) {
+      categoryHost.addEventListener("click", (event) => {
+        const button = event.target.closest("[data-remove-category]");
+        if (button) removeProblemCategory(Number(button.getAttribute("data-remove-category")));
+      });
+      categoryHost.addEventListener("change", (event) => {
+        const input = event.target.closest("[data-edit-category-color]");
+        if (input) updateProblemCategoryColor(Number(input.getAttribute("data-edit-category-color")), input.value);
+      });
+    }
+    const categoryName = document.getElementById("ds-problem-name");
+    if (categoryName) categoryName.addEventListener("keydown", (event) => { if (event.key === "Enter") { event.preventDefault(); addProblemCategory(); } });
+    renderProblemCategories();
     const bulkCategory = document.getElementById("ds-bulk-category");
     if (bulkCategory) {
-      bulkCategory.innerHTML = `<option value="">Pilih kategori</option>${CATEGORIES.map((entry) => `<option value="${esc(entry.name)}">${esc(entry.name)}</option>`).join("")}`;
+      bulkCategory.innerHTML = `<option value="">Pilih kategori</option>${categoryCatalog().map((entry) => `<option value="${esc(entry.name)}">${esc(entry.name)}</option>`).join("")}`;
       bulkCategory.addEventListener("change", paintSelection);
     }
     const bulkApply = document.getElementById("ds-bulk-apply");
@@ -3719,6 +4099,17 @@
         const renameId = input.getAttribute("data-well-rename");
         if (renameId) {
           renameWellById(renameId, input.value);
+          return;
+        }
+        const colorId = input.getAttribute("data-well-color");
+        if (colorId) {
+          const coloredWell = state.wells.find((item) => item.id === colorId);
+          if (!coloredWell) return;
+          coloredWell.color = normalizeColor(input.value);
+          const swatch = input.closest(".ds-well-row")?.querySelector(".ds-well-swatch");
+          if (swatch) swatch.style.background = coloredWell.color;
+          persist();
+          requestDraw();
           return;
         }
         const id = input.getAttribute("data-well-vis");
@@ -3880,12 +4271,13 @@
   }
 
   function init() {
+    mountStylePanel();
     applyChrome();
     renderAll();
     bind();
     const panel = document.getElementById("panel-drilling");
     if (panel && !panel.hidden) draw();
-    setStatus(hadStored ? "Data drilling terakhir dibuka kembali." : "Contoh OOA-3 dimuat. Formasi contoh hanya untuk tampilan. Casing mengikuti sumur OOA-3 bila sudah ada di Casing Setting Depth.");
+    setStatus(hadStored ? "Data drilling terakhir dibuka kembali." : "Contoh Sumur 3 dimuat. Formasi contoh hanya untuk tampilan. Casing mengikuti Sumur 3 bila sudah ada di Casing Setting Depth.");
   }
 
   function bootState() {

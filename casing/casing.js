@@ -21,6 +21,8 @@
     tvdMax: null,
     endLabel: "End of Well",
     formations: [],
+    formationLabelPositions: {},
+    endLabelPositions: {},
     wells: [],
     viewMode: "one", // one | selected | multi
     activeWellId: "",
@@ -294,7 +296,7 @@
 
   function scene() {
     const formations = validFormations()
-      .map((fm) => ({ name: (fm.name || "").trim(), color: fm.color || "#7A3412", top: fm.topTvd, base: fm.baseTvd }))
+      .map((fm) => ({ id: fm.id, name: (fm.name || "").trim(), color: fm.color || "#7A3412", top: fm.topTvd, base: fm.baseTvd }))
       .sort((a, b) => a.top - b.top || a.base - b.base);
     const sourceWells = visibleWellsForView();
     const wells = sourceWells.map((well, index) => ({
@@ -386,7 +388,7 @@
       });
       if (well.tdText) {
         const anchorX = openHole ? openHole.x + 6 : (deepest ? deepest.anchorX : stickLeft + 6);
-        labelPacks.push({ lines: well.tdText, y: yOf(well.tdTvd), rank: 1, anchorX });
+        labelPacks.push({ lines: well.tdText, y: yOf(well.tdTvd), rank: 1, anchorX, kind: "end", wellId: well.id });
       }
       labelPacks.sort((a, b) => a.y - b.y || a.rank - b.rank);
       const labelGap = 8;
@@ -422,20 +424,27 @@
       const labelX = stickRight + 32;
       const width = Math.max(180, (labelX - cursorX) + textW + 18);
       const column = {
+        id: well.id,
         name: well.name,
         color: well.color,
         x: cursorX,
         w: width,
         labelX,
         items: placed,
-        labels: labelPacks.map((pack) => ({
-          x: labelX,
-          top: pack.top,
-          y: pack.y,
-          h: pack.h,
-          lines: pack.lines,
-          anchorX: pack.anchorX
-        })),
+        labels: labelPacks.map((pack) => {
+          const savedEnd = pack.kind === "end" ? state.endLabelPositions[well.id] : null;
+          return {
+            x: savedEnd && Number.isFinite(savedEnd.x) ? savedEnd.x : labelX,
+            top: savedEnd && Number.isFinite(savedEnd.y) ? savedEnd.y : pack.top,
+            y: pack.y,
+            h: pack.h,
+            lines: pack.lines,
+            anchorX: pack.anchorX,
+            kind: pack.kind || "casing",
+            wellId: pack.wellId || well.id,
+            id: pack.wellId || null
+          };
+        }),
         openHole
       };
       cursorX += width;
@@ -479,12 +488,17 @@
       axisRight,
       ticks,
       yOf,
-      formations: formations.map((fm) => ({
-        name: fm.name,
-        color: fm.color,
-        y1: yOf(fm.top),
-        y2: yOf(fm.base)
-      })),
+      formations: formations.map((fm) => {
+        const source = state.formations.find((item) => item.id === fm.id);
+        const saved = source && state.formationLabelPositions[source.id];
+        const midY = (yOf(fm.top) + yOf(fm.base)) / 2;
+        return {
+          id: source && source.id, name: fm.name, color: fm.color,
+          y1: yOf(fm.top), y2: yOf(fm.base),
+          labelX: saved && Number.isFinite(saved.x) ? saved.x : nameX,
+          labelY: saved && Number.isFinite(saved.y) ? saved.y : midY
+        };
+      }),
       formationHeader: formations.length ? { x: colorX + (38 + nameW) / 2 } : null,
       colorX,
       colorW: 30,
@@ -566,12 +580,14 @@
       ctx.fillRect(figure.colorX, fm.y1, figure.colorW, height);
       ctx.strokeStyle = "rgba(0,0,0,0.2)";
       ctx.strokeRect(figure.colorX + 0.5, fm.y1 + 0.5, figure.colorW - 1, Math.max(1, height - 1));
-      if (fm.name && height >= 14) {
+      if (fm.name) {
         ctx.fillStyle = "#1c1915";
-        ctx.font = FONT;
+        ctx.font = FONT_BOLD;
         ctx.textAlign = "left";
         ctx.textBaseline = "middle";
-        ctx.fillText(fm.name, figure.nameX, (fm.y1 + fm.y2) / 2);
+        // Formation names are always rendered in the dedicated label column,
+        // even when the formation interval is too short to contain the text.
+        ctx.fillText(fm.name, fm.labelX, fm.labelY);
       }
     });
 
@@ -841,8 +857,33 @@
     const canvas = document.getElementById("csg-chart");
     const sheet = document.getElementById("csg-sheet");
     if (!canvas || !sheet) return;
+    let formationDrag = null;
     canvas.addEventListener("pointerdown", (event) => {
       if (event.button !== 0) return;
+      if (lastScene && !lastScene.empty && state.formations.length) {
+        const rect = canvas.getBoundingClientRect();
+        const px = (event.clientX - rect.left) * lastScene.w / rect.width;
+        const py = (event.clientY - rect.top) * lastScene.h / rect.height;
+        const hit = lastScene.formations.slice().reverse().find((fm) => fm.name && px >= fm.labelX - 5 && px <= fm.labelX + textWidth(FONT_BOLD, fm.name) + 5 && Math.abs(py - fm.labelY) <= 12);
+        if (hit && hit.id) {
+          formationDrag = { id: event.pointerId, formationId: hit.id, dx: px - hit.labelX, dy: py - hit.labelY, kind: "formation" };
+          canvas.classList.add("dragging-formation-label");
+          try { canvas.setPointerCapture(event.pointerId); } catch (err) { /* Pointer sudah lepas. */ }
+          event.preventDefault();
+          return;
+        }
+        const endHit = lastScene.wells.flatMap((well) => well.labels.map((label) => ({ ...label, wellId: well.id })))
+          .filter((label) => label.kind === "end")
+          .reverse()
+          .find((label) => px >= label.x - 5 && px <= label.x + Math.max(40, blockWidth(label.lines)) + 5 && py >= label.top - 4 && py <= label.top + label.h + 4);
+        if (endHit && endHit.wellId) {
+          formationDrag = { id: event.pointerId, wellId: endHit.wellId, dx: px - endHit.x, dy: py - endHit.top, kind: "end" };
+          canvas.classList.add("dragging-formation-label");
+          try { canvas.setPointerCapture(event.pointerId); } catch (err) { /* Pointer sudah lepas. */ }
+          event.preventDefault();
+          return;
+        }
+      }
       panGesture = {
         id: event.pointerId,
         x: event.clientX,
@@ -854,11 +895,41 @@
       try { canvas.setPointerCapture(event.pointerId); } catch (err) { /* Pointer sudah lepas. */ }
     });
     canvas.addEventListener("pointermove", (event) => {
+      if (formationDrag && event.pointerId === formationDrag.id && lastScene) {
+        const rect = canvas.getBoundingClientRect();
+        const px = (event.clientX - rect.left) * lastScene.w / rect.width - formationDrag.dx;
+        const py = (event.clientY - rect.top) * lastScene.h / rect.height - formationDrag.dy;
+        if (formationDrag.kind === "end") {
+          const label = lastScene.wells.flatMap((well) => well.labels).find((item) => item.kind === "end" && item.wellId === formationDrag.wellId);
+          if (label) {
+            const maxWidth = Math.max(...label.lines.map((line, index) => textWidth(index === 0 ? FONT_BOLD : FONT, line)));
+            state.endLabelPositions[formationDrag.wellId] = {
+              x: Math.max(lastScene.axisRight + 8, Math.min(lastScene.w - maxWidth - 8, px)),
+              y: Math.max(lastScene.plotTop + 2, Math.min(lastScene.h - label.h - 8, py))
+            };
+            requestDraw();
+          }
+        } else {
+          const fm = lastScene.formations.find((item) => item.id === formationDrag.formationId);
+          if (fm) {
+            const maxX = Math.max(lastScene.nameX, lastScene.w - textWidth(FONT_BOLD, fm.name) - 8);
+            state.formationLabelPositions[fm.id] = { x: Math.max(lastScene.axisRight + 8, Math.min(maxX, px)), y: Math.max(lastScene.plotTop + 8, Math.min(lastScene.plotBottom - 8, py)) };
+            requestDraw();
+          }
+        }
+        return;
+      }
       if (!panGesture || event.pointerId !== panGesture.id) return;
       sheet.scrollLeft = panGesture.left - (event.clientX - panGesture.x);
       sheet.scrollTop = panGesture.top - (event.clientY - panGesture.y);
     });
     const endPan = (event) => {
+      if (formationDrag && (!event || event.pointerId === formationDrag.id)) {
+        formationDrag = null;
+        canvas.classList.remove("dragging-formation-label");
+        persist();
+        return;
+      }
       if (!panGesture || (event && event.pointerId !== panGesture.id)) return;
       panGesture = null;
       canvas.classList.remove("panning");
@@ -1444,32 +1515,32 @@
         layer("NMTA Fm", 6100, 7000, FM_COLORS[7])
       ],
       wells: [
-        makeWell("OOA-1", 7739, 6953.25, [
+        makeWell("Sumur 1", 7739, 6953.25, [
           pipe('30" Conductor', 165.44, 165.44),
           pipe('18-5/8" Casing', 1719, 1712.88),
           pipe('13-3/8" Casing', 4209, 3846.28),
           pipe('9-5/8" Casing', 6281, 5661.63),
           pipe('7" Liner', 7729, 6944, "liner")
         ], "#E8A317"),
-        makeWell("OOA-2ST2", 11129, 6767.37, [
+        makeWell("Sumur 2", 11129, 6767.37, [
           pipe('30" Conductor', 444, 443.97),
           pipe('18-5/8" Casing', 1782, 1695.19),
           pipe('13-3/8" Casing', 3024, 2773.25),
           pipe('9-5/8" Casing', 6675, 4370.95),
           pipe('7" Liner', 8517, 5382.45, "liner")
         ], "#E8A317"),
-        makeWell("OOA-3", 10309, 6828.22, [
+        makeWell("Sumur 3", 10309, 6828.22, [
           pipe('30" Conductor', 444, 443.97),
           pipe('18-5/8" Casing', 1667, 1666.77),
           pipe('13-3/8" Casing', 4373, 3856.83),
           pipe('9-5/8" Casing', 8020, 5698.47)
         ], "#E8A317"),
-        makeWell("OOA-4", 3717, 3098.05, [
+        makeWell("Sumur 4", 3717, 3098.05, [
           pipe('30" Conductor', 444, 443.99),
           pipe('13-3/8" Casing', 1778, 1681.14),
           pipe('9-5/8" Casing', 4507, 2726.56)
         ], "#B87333"),
-        makeWell("OOA-5", null, null, [], "#F2D11A")
+        makeWell("Sumur 5", null, null, [], "#F2D11A")
       ]
     };
   }
@@ -1481,7 +1552,10 @@
     state.tvdMax = data.tvdMax == null ? null : Number(data.tvdMax);
     state.endLabel = data.endLabel || "End of Well";
     state.formations = data.formations || [];
+    state.formationLabelPositions = data.formationLabelPositions && typeof data.formationLabelPositions === "object" ? data.formationLabelPositions : {};
+    state.endLabelPositions = data.endLabelPositions && typeof data.endLabelPositions === "object" ? data.endLabelPositions : {};
     state.wells = data.wells || [];
+    state.formations.forEach((fm) => { if (!fm.id) fm.id = uid(); });
     state.viewMode = data.viewMode === "selected" || data.viewMode === "multi" ? data.viewMode : "one";
     state.activeWellId = data.activeWellId || (state.wells[0] && state.wells[0].id) || "";
     state.showPpfg = !!data.showPpfg;
@@ -1527,6 +1601,8 @@
         tvdMax: state.tvdMax,
         endLabel: state.endLabel,
         formations: state.formations,
+        formationLabelPositions: state.formationLabelPositions,
+        endLabelPositions: state.endLabelPositions,
         wells: state.wells
       }));
     } catch (err) { /* storage unavailable */ }
@@ -1566,6 +1642,8 @@
       decimalComma: data.decimalComma,
       tvdMax: data.tvdMax == null ? null : numberOrNull(data.tvdMax),
       endLabel: data.endLabel || "End of Well",
+      formationLabelPositions: data.formationLabelPositions,
+      endLabelPositions: data.endLabelPositions,
       formations: data.formations.map((fm) => ({
         id: fm.id || uid(),
         name: fm.name || "",
@@ -1609,6 +1687,8 @@
       tvdMax: state.tvdMax,
       endLabel: state.endLabel,
       formations: state.formations,
+      formationLabelPositions: state.formationLabelPositions,
+      endLabelPositions: state.endLabelPositions,
       wells: state.wells,
       viewMode: state.viewMode,
       activeWellId: state.activeWellId,
@@ -1901,6 +1981,8 @@
       tvdMax: state.tvdMax,
       endLabel: state.endLabel,
       formations: state.formations,
+      formationLabelPositions: state.formationLabelPositions,
+      endLabelPositions: state.endLabelPositions,
       wells: state.wells,
       viewMode: state.viewMode,
       activeWellId: state.activeWellId,
@@ -1913,6 +1995,8 @@
       state.decimalComma = !!src.decimalComma;
       state.tvdMax = src.tvdMax == null ? null : numberOrNull(src.tvdMax);
       state.endLabel = src.endLabel || backup.endLabel || "End of Well";
+      state.formationLabelPositions = {};
+      state.endLabelPositions = {};
       state.formations = Array.isArray(src.formations)
         ? src.formations.map((fm) => ({
             id: fm.id || uid(),
@@ -1953,6 +2037,8 @@
       state.decimalComma = backup.decimalComma;
       state.tvdMax = backup.tvdMax;
       state.endLabel = backup.endLabel;
+      state.formationLabelPositions = backup.formationLabelPositions;
+      state.endLabelPositions = backup.endLabelPositions;
       state.formations = backup.formations;
       state.wells = backup.wells;
       state.viewMode = backup.viewMode;

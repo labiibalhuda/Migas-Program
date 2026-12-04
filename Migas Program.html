@@ -6,8 +6,8 @@
   <title>Gambar Sumur</title>
   <link rel="stylesheet" href="shared/styles.css?v=20261106b" />
   <link rel="stylesheet" href="azimuth/azimuth.css?v=20261102d" />
-  <link rel="stylesheet" href="casing/casing.css?v=20261102d" />
-  <link rel="stylesheet" href="drilling/drilling.css?v=20261102d" />
+  <link rel="stylesheet" href="casing/casing.css?v=20261128a" />
+  <link rel="stylesheet" href="drilling/drilling.css?v=20261126b" />
   <link rel="stylesheet" href="boxplot/boxplot.css?v=20261102d" />
 </head>
 <body>
@@ -134,7 +134,7 @@
           <summary>Contoh data</summary>
           <div class="row-actions">
             <button type="button" class="btn ghost" id="btn-sample-parigi">Parigi Top</button>
-            <button type="button" class="btn ghost" id="btn-sample-wpa">WPA &amp; UPA</button>
+            <button type="button" class="btn ghost" id="btn-sample-wpa">Formasi A</button>
           </div>
         </details>
         <p class="status" id="status" role="status"></p>
@@ -341,6 +341,7 @@
           <input id="csg-end-label" type="text" spellcheck="false" />
         </label>
         <p class="micro" id="csg-max-hint">Skala kosong mengikuti data terdalam. Teks akhir muncul di kedalaman TD.</p>
+        <p class="micro">Nama formasi selalu ditampilkan meskipun interval terlalu pendek. Seret nama formasi langsung pada plot untuk mengatur posisi horizontal dan vertikal. Posisi tersimpan pada project Casing Setting Depth.</p>
       </details>
     </aside>
 
@@ -383,7 +384,7 @@
           <input id="ds-title" type="text" spellcheck="false" autocomplete="off" placeholder="Time vs Depth" />
         </label>
         <label>Nama sumur aktif
-          <input id="ds-well" type="text" spellcheck="false" autocomplete="off" placeholder="OOA-3" />
+          <input id="ds-well" type="text" spellcheck="false" autocomplete="off" placeholder="Sumur 3" />
         </label>
         <label>Keterangan
           <input id="ds-subtitle" type="text" spellcheck="false" autocomplete="off" placeholder="Perusahaan, rig, atau periode" />
@@ -506,6 +507,21 @@
           <input id="ds-symbol" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" placeholder="9" />
         </label>
         <p class="micro">Klik kolom Day, lalu tempel dari Excel. Setiap baris yang disalin menjadi satu masalah, urutannya Day, ft-MD, lalu ft-TVD. Kategori dipilih sendiri. Untuk beberapa baris sekaligus, centang atau seret kotak di kiri, lalu terapkan kategori atau hapus yang dipilih. Ukuran simbol mengatur besar penanda di grafik.</p>
+        <section class="ds-category-manager" id="ds-category-manager" aria-labelledby="ds-category-heading">
+          <h3 id="ds-category-heading">Tambah kategori masalah manual</h3>
+          <p class="micro">Buat jenis masalah baru di sini. Pilih nama dan warna; bentuk simbol untuk marker dan legenda akan dibuat otomatis. Setelah ditambahkan, kategori langsung tersedia pada kolom Kategori di tabel masalah.</p>
+          <div class="ds-category-add">
+            <label>Nama kategori baru
+              <input id="ds-problem-name" type="text" maxlength="48" placeholder="Contoh: Wellbore Instability" />
+            </label>
+            <label>Warna
+              <input id="ds-problem-color" type="color" value="#64748b" aria-label="Warna masalah baru" />
+            </label>
+            <button type="button" class="btn" id="ds-problem-add">+ Tambah kategori</button>
+          </div>
+          <div id="ds-problem-categories" class="ds-problem-categories"></div>
+          <p class="status" id="ds-category-status" role="status" aria-live="polite"></p>
+        </section>
         <div class="ds-bulk">
           <p class="micro" id="ds-bulk-count">Belum ada masalah dipilih.</p>
           <label>Kategori untuk yang dipilih
@@ -638,15 +654,30 @@
       </section>
       <section>
         <h2>2. Usulan casing depth</h2>
-        <p class="micro">Offset wells di proyek dipakai untuk mengusulkan angka shoe. Hasil muncul di panel kanan (bisa diedit + pratinjau rumus Casing), lalu diekspor atau disalin ke tab Casing Setting Depth.</p>
+        <p class="micro">AI menganalisis shoe offset, sebaran masalah drilling per kedalaman, formasi, dan PP/FG (opsional). Hasil angka + alasan muncul di kanan; bisa diedit, diekspor, atau disalin ke tab Casing Setting Depth.</p>
         <label>Nama sumur proposed
-          <input id="ai-proposed-name" type="text" placeholder="OOA-5" spellcheck="false" />
+          <input id="ai-proposed-name" type="text" placeholder="Sumur 5" spellcheck="false" />
         </label>
         <label>Catatan desain (opsional)
           <textarea id="ai-proposed-notes" rows="3" placeholder="Target formasi, kendala, dll."></textarea>
         </label>
         <button type="button" class="btn" id="ai-generate-casing">Generate usulan casing</button>
         <p class="status" id="ai-casing-status" role="status"></p>
+      </section>
+      <section>
+        <h2>3. Usulan lumpur drilling</h2>
+        <p class="micro">AI memakai data drilling summary (seksi lubang, formasi, masalah per kedalaman) dan properti lumpur historis dari tab Box Plot. Hasil muncul di kanan, per seksi lubang.</p>
+        <label>Nama sumur proposed
+          <select id="ai-mud-name">
+            <option value="">Pilih sumur dari Casing Setting Depth</option>
+          </select>
+        </label>
+        <p class="micro">Daftar mengikuti sumur yang terdaftar pada tab Casing Setting Depth. Sumur terpilih menjadi target desain lumpur.</p>
+        <label>Catatan desain (opsional)
+          <textarea id="ai-mud-notes" rows="3" placeholder="Target formasi, batasan lumpur, dll."></textarea>
+        </label>
+        <button type="button" class="btn" id="ai-generate-mud">Generate usulan lumpur</button>
+        <p class="status" id="ai-mud-status" role="status"></p>
       </section>
     </aside>
     <main>
@@ -663,6 +694,13 @@
           <div class="empty-state">
             <strong>Belum ada usulan casing</strong>
             <span>Isi nama sumur proposed, lalu generate. Angka usulan bisa diedit di sini sebelum ditambah ke tab Casing.</span>
+          </div>
+        </div>
+        <h2>Hasil usulan lumpur</h2>
+        <div id="ai-mud-results">
+          <div class="empty-state">
+            <strong>Belum ada usulan lumpur</strong>
+            <span>Data drilling dan properti lumpur Box Plot dianalisis otomatis saat generate.</span>
           </div>
         </div>
       </section>
@@ -703,7 +741,7 @@
           <label>Base URL (dari penyedia API)
             <input id="set-endpoint" type="text" placeholder="https://api.openai.com/v1" spellcheck="false" />
           </label>
-          <p class="micro">Tempel Base URL saat beli key (biasanya berakhir <code>/v1</code>). Path <code>/chat/completions</code> ditambahkan otomatis. Kosongkan untuk endpoint bawaan provider. Jangan diisi di “API base URL” di bawah — itu untuk server aplikasi.</p>
+          <p class="micro">Tempel Base URL (biasanya berakhir <code>/v1</code>). Path <code>/chat/completions</code> ditambah otomatis. Gateway gratis (NbGate, dll.) sering memblokir panggilan dari browser — aplikasi mengirim lewat server lokal, jadi jalankan lewat <code>Start_Migas</code>, bukan buka file HTML langsung. Model: salin ID resmi dari dashboard (contoh free NbGate: <code>Gregv5/deepseek-v4.1-flash-free</code>). Kolom “API base URL” di bawah untuk server aplikasi, bukan AI.</p>
         </section>
         <section class="field-group">
           <h3>Server &amp; folder data</h3>
@@ -808,12 +846,12 @@
 
 <script src="shared/vendor/xlsx.full.min.js"></script>
   <script src="shared/vendor/jspdf.umd.min.js"></script>
-  <script src="azimuth/azimuth.js?v=20261102d"></script>
-  <script src="casing/casing.js?v=20261106b"></script>
-  <script src="drilling/drilling.js?v=20261102e"></script>
+  <script src="azimuth/azimuth.js?v=20261116c"></script>
+  <script src="casing/casing.js?v=20261128b"></script>
+  <script src="drilling/drilling.js?v=20261128a"></script>
   <script src="boxplot/boxplot.js?v=20261102f"></script>
   <script src="shared/storage.js?v=20261102d"></script>
   <script src="automl/automl.js?v=20261102l"></script>
-  <script src="ai/ai.js?v=20261106b"></script>
+  <script src="ai/ai.js?v=20261130a"></script>
 </body>
 </html>

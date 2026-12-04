@@ -56,3 +56,8 @@ Forked from [Rayhankamal18/Migas-Program](https://github.com/Rayhankamal18/Migas
 ## License
 
 See upstream repository license.
+
+## Update 2026-11-26 — AI mud well selector and custom drilling problems
+
+- AI Drilling Mud Suggestion now selects the proposed well from the named wells in Casing Setting Depth. The selected well is treated as the design target; other Drilling Summary wells are supplied as offset/reference data. If target Drilling Summary data is unavailable, the AI is instructed to state that limitation rather than silently substituting an offset well.
+- Drilling Summary now includes **Kelola jenis masalah & warna** below the problem-event table. Add custom problem categories with a chosen colour; each custom category receives an automatic marker/legend shape. Existing custom category colours can be changed, and definitions are stored with the drilling project. A category cannot be deleted while it is still used by events.
