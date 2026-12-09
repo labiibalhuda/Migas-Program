@@ -6,6 +6,7 @@ Browser-based petroleum and well-data toolkit: azimuth/inclination charts, casin
 
 - Azimuth & inclination polar charts
 - Casing setting depth and formations
+- Rig capacity from well survey and casing or liner program
 - Drilling time vs depth summary
 - Box-and-whisker plots
 - AutoML: train saved models from CSV
@@ -26,6 +27,14 @@ python3 launcher.py
 ```
 
 Open the URL shown by the launcher. For the AutoML backend, use the project server entrypoint under `server/` as described in `SETUP_VPS.md`.
+
+## Rig Capacity workflow
+
+1. Paste the survey columns MD (ft), inclination (degrees), and optional azimuth (degrees) from Excel. Start at MD 0 and end at TD.
+2. Add each string with the Casing/Liner dialog, or copy shoe MDs and string types from a well in **Casing Setting Depth** and enter the nominal weights. For liners, set the overlap above the preceding shoe.
+3. Adjust drill pipe weight, friction, and hoisting inputs, then click **Hitung kapasitas rig**. Review maximum hook load, drawworks horsepower, per-string results, and the hoisting-speed sensitivity table.
+
+The calculation follows the reference workbook’s survey-based drag model and applies buoyancy to drag plus overpull in the hook-load calculation.
 
 ## Graph Grabber workflow
 

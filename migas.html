@@ -11,6 +11,7 @@
   <link rel="stylesheet" href="shared/styles.css?v=20261106b" />
   <link rel="stylesheet" href="azimuth/azimuth.css?v=20261102d" />
   <link rel="stylesheet" href="casing/casing.css?v=20261128a" />
+  <link rel="stylesheet" href="rig/rig.css" />
   <link rel="stylesheet" href="drilling/drilling.css?v=20261126c" />
   <link rel="stylesheet" href="boxplot/boxplot.css?v=20261102d" />
   <link rel="stylesheet" href="grabber/grabber.css?v=20261108a" />
@@ -30,6 +31,10 @@
         <button type="button" class="tab" id="tab-casing" role="tab" aria-selected="false" aria-controls="panel-casing" title="Kedalaman setting casing">
           <span class="tab-label">Casing</span>
           <span class="tab-sub">Setting depth</span>
+        </button>
+        <button type="button" class="tab" id="tab-rig" role="tab" aria-selected="false" aria-controls="panel-rig">
+          <span class="tab-label">Rig Capacity</span>
+          <span class="tab-sub">Hook load &amp; HP</span>
         </button>
         <button type="button" class="tab" id="tab-drilling" role="tab" aria-selected="false" aria-controls="panel-drilling" title="Ringkasan waktu vs kedalaman">
           <span class="tab-label">Drilling</span>
@@ -370,6 +375,98 @@
         </div>
       </div>
     </main>
+  </div>
+
+  <div class="layout wide rig-layout" id="panel-rig" role="tabpanel" aria-labelledby="tab-rig" hidden>
+    <aside class="panel">
+      <form id="rig-form">
+        <section>
+          <h2>1. Trajektori sumur</h2>
+          <label>
+            Salin survei dari Excel
+            <textarea id="rig-survey" rows="7" spellcheck="false" required
+              placeholder="MD&#9;Inc&#9;Azi&#10;0&#9;0&#9;0&#10;100&#9;0&#9;0"></textarea>
+          </label>
+          <p class="micro">Tempel MD (ft), inklinasi (°), dan azimuth (°) opsional. Mulai dari MD 0 dan akhiri pada TD. Model drag memakai inklinasi.</p>
+        </section>
+        <section>
+          <h2>2. Program casing / liner</h2>
+          <label>Sumur dari Casing Setting Depth
+            <select id="rig-well"></select>
+          </label>
+          <div class="rig-actions">
+            <button type="button" class="btn ghost" id="rig-import">Salin casing / liner</button>
+            <button type="button" class="btn ghost" id="rig-add">Tambah casing / liner</button>
+          </div>
+          <div id="rig-strings"></div>
+          <p class="micro">Isi berat nominal dan faktor gesek tiap string. Liner dihitung bersama drill pipe dari permukaan hingga top of liner.</p>
+        </section>
+        <section>
+          <h2>3. Parameter hoisting</h2>
+          <div class="split">
+            <label>Berat drill pipe (lb/ft)<input name="pipeWeight" type="number" min="0.000001" step="any" value="26" required></label>
+            <label>Faktor gesek drill pipe<input name="pipeFriction" type="number" min="0" step="any" value="0.3" required></label>
+            <label>Berat block (lb)<input name="block" type="number" min="0" step="any" value="60000" required></label>
+            <label>Margin overpull (lb)<input name="overpull" type="number" min="0" step="any" value="100000" required></label>
+            <label>Buoyancy factor<input name="buoyancy" type="number" min="0.000001" max="1" step="any" value="0.85" required></label>
+            <label>Hoisting speed (ft/min)<input name="speed" type="number" min="0.000001" step="any" value="50" required></label>
+            <label>Efisiensi transmisi<input name="transmission" type="number" min="0.000001" max="1" step="any" value="0.8" required></label>
+            <label>Efisiensi mekanis<input name="mechanical" type="number" min="0.000001" max="1" step="any" value="0.8" required></label>
+            <label>Efisiensi block<input name="blockEfficiency" type="number" min="0.000001" max="1" step="any" value="0.8" required></label>
+          </div>
+        </section>
+        <button class="btn" type="submit">Hitung kapasitas rig</button>
+        <p class="status" id="rig-status" role="status"></p>
+      </form>
+    </aside>
+    <main class="panel">
+      <section>
+        <h2>Kebutuhan kapasitas rig</h2>
+        <p id="rig-empty" class="rig-card">Masukkan survei dan program casing / liner untuk menghitung beban hook dan daya drawworks.</p>
+        <div id="rig-results" hidden>
+          <p class="rig-error" id="rig-coverage" role="status" hidden></p>
+          <div class="rig-summary">
+            <div class="rig-card"><span>Beban hook maksimum</span><strong id="rig-max-load"></strong><span id="rig-load-case"></span></div>
+            <div class="rig-card"><span>Daya drawworks maksimum</span><strong id="rig-max-hp"></strong><span id="rig-hp-case"></span></div>
+          </div>
+          <h3>Perhitungan per string</h3>
+          <div class="rig-table-scroll" tabindex="0" role="region" aria-label="Perhitungan per string">
+            <table class="rig-table" id="rig-case-results"></table>
+          </div>
+          <h3>Sensitivitas daya terhadap hoisting speed</h3>
+          <div class="rig-table-scroll" tabindex="0" role="region" aria-label="Sensitivitas daya">
+            <table class="rig-table" id="rig-sensitivity"></table>
+          </div>
+        </div>
+        <details class="rig-method">
+          <summary>Metode perhitungan</summary>
+          <p>Setiap interval survei dipotong di batas shoe dan top of liner. Beban aksial = Σ(ΔMD × berat per ft × cos inklinasi). Drag = Σ(ΔMD × berat per ft × sin inklinasi × faktor gesek). Keduanya memakai inklinasi di akhir interval.</p>
+          <p>Beban hook = beban aksial + berat block + (drag + margin overpull) × buoyancy factor. Daya drawworks = beban hook × hoisting speed ÷ (33.000 × efisiensi transmisi × efisiensi mekanis × efisiensi block).</p>
+        </details>
+      </section>
+    </main>
+    <dialog id="rig-string-dialog" aria-labelledby="rig-dialog-title">
+      <form id="rig-string-form">
+        <h2 id="rig-dialog-title">Tambah casing / liner</h2>
+        <label>Jenis string
+          <select name="type"><option value="casing">Casing</option><option value="liner">Liner</option></select>
+        </label>
+        <div class="split">
+          <label>Nama / ukuran<input name="name" type="text" placeholder='Contoh 9 5/8"' required></label>
+          <label>Grade (opsional)<input name="grade" type="text" placeholder="K-55"></label>
+          <label>Shoe MD (ft)<input name="shoe" type="number" min="0.000001" step="any" required></label>
+          <label>Berat nominal (lb/ft)<input name="weight" type="number" min="0.000001" step="any" required></label>
+          <label>Faktor gesek<input name="friction" type="number" min="0" step="any" value="0.3" required></label>
+          <label id="rig-overlap">Overlap di atas shoe sebelumnya (ft)
+            <input name="overlap" type="number" min="0" step="any" value="100">
+          </label>
+        </div>
+        <div class="rig-actions">
+          <button class="btn ghost" type="button" id="rig-dialog-cancel">Batal</button>
+          <button class="btn" type="submit">Simpan string</button>
+        </div>
+      </form>
+    </dialog>
   </div>
 
   <div class="layout wide ds-layout" id="panel-drilling" role="tabpanel" hidden>
@@ -867,10 +964,12 @@
 <script src="shared/vendor/xlsx.full.min.js"></script>
   <script src="shared/vendor/jspdf.umd.min.js"></script>
   <script src="azimuth/azimuth.js?v=20261116c"></script>
-  <script src="casing/casing.js?v=20261128b"></script>
+  <script src="casing/casing.js?v=20261209a"></script>
   <script src="drilling/drilling.js?v=20261126c"></script>
   <script src="boxplot/boxplot.js?v=20261102f"></script>
-  <script src="shared/storage.js?v=20261102d"></script>
+  <script src="rig/calculation.js"></script>
+  <script src="rig/rig.js"></script>
+  <script src="shared/storage.js?v=20261209a"></script>
   <script src="automl/automl.js?v=20261108a"></script>
   <script src="grabber/grabber.js?v=20261108a"></script>
   <script src="ai/ai.js?v=20261130a"></script>

@@ -58,6 +58,7 @@
     if (tabBtn) {
       const id = tabBtn.id || "";
       if (id.includes("casing")) tab = "casing";
+      else if (id === "tab-rig") tab = "rig";
       else if (id.includes("drilling")) tab = "drilling";
       else if (id.includes("boxplot")) tab = "boxplot";
       else if (id.includes("ai")) tab = "ai";
@@ -70,6 +71,7 @@
       tab,
       azimuth: window.AzimuthChart ? window.AzimuthChart.snapshot() : null,
       casing: window.CasingSetting ? window.CasingSetting.snapshot() : null,
+      rig: window.RigCapacity ? window.RigCapacity.snapshot() : null,
       drilling: window.DrillingSummary ? window.DrillingSummary.snapshot() : null,
       boxplot: window.BoxWhisker ? window.BoxWhisker.snapshot() : null,
       ai: window.MigasAI ? window.MigasAI.snapshot() : null,
@@ -82,6 +84,7 @@
     if (data.kind && data.kind !== "gambar-sumur") throw new Error("This is not a Gambar Sumur project file.");
     if (data.azimuth && window.AzimuthChart) window.AzimuthChart.load(data.azimuth);
     if (data.casing && window.CasingSetting) window.CasingSetting.load(data.casing);
+    if (window.RigCapacity) window.RigCapacity.load(data.rig);
     if (data.drilling && window.DrillingSummary) window.DrillingSummary.load(data.drilling);
     if (data.boxplot && window.BoxWhisker) window.BoxWhisker.load(data.boxplot);
     if (data.ai && window.MigasAI) window.MigasAI.load(data.ai);

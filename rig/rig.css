@@ -1,0 +1,53 @@
+.rig-layout { grid-template-columns: minmax(300px, 380px) minmax(0, 1fr); }
+.rig-layout .panel { max-height: none; overflow: visible; min-width: 0; }
+.rig-layout .panel > section,
+.rig-layout form > section {
+  background: var(--sheet);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  margin-bottom: 14px;
+  padding: 14px;
+}
+.rig-layout .panel h2 { margin-top: 0; }
+.rig-layout textarea { font-family: ui-monospace, monospace; }
+.rig-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.rig-actions + .micro { margin-top: 8px; }
+.rig-summary { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.rig-card { background: var(--accent-soft); padding: 12px; border-radius: var(--radius); }
+.rig-card strong { display: block; font-size: 1.3rem; color: var(--accent); }
+.rig-card span { display: block; }
+.rig-table-scroll { overflow: auto; }
+.rig-table { width: 100%; border-collapse: collapse; }
+.rig-table th, .rig-table td {
+  border-bottom: 1px solid var(--line);
+  padding: 7px 9px;
+  text-align: right;
+  white-space: nowrap;
+}
+.rig-table thead th { background: var(--accent-soft); }
+.rig-table th:first-child { text-align: left; }
+.rig-table td { font-variant-numeric: tabular-nums; }
+.rig-method { margin-top: 14px; color: var(--muted); }
+.rig-method summary { cursor: pointer; }
+.rig-string {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  border-bottom: 1px solid var(--line);
+  padding: 8px 0;
+}
+.rig-string strong, .rig-string span { display: block; overflow-wrap: anywhere; }
+#rig-string-dialog {
+  max-width: min(460px, calc(100% - 24px));
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+}
+#rig-string-dialog h2 { margin-top: 0; font-size: 1.15rem; }
+#rig-string-dialog .rig-actions { justify-content: flex-end; }
+#rig-string-dialog::backdrop { background: rgba(28, 25, 21, 0.45); }
+@media (max-width: 980px) { .rig-layout { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 520px) { .rig-summary { grid-template-columns: minmax(0, 1fr); } }
+.rig-error { color: var(--danger); }

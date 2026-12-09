@@ -1736,6 +1736,7 @@
     const names = {
       azimuth: { panel: "panel-azimuth", actions: "actions-azimuth", tab: "tab-azimuth", title: "Azimuth & Inklinasi" },
       casing: { panel: "panel-casing", actions: "actions-casing", tab: "tab-casing", title: "Casing Setting Depth" },
+      rig: { panel: "panel-rig", actions: null, tab: "tab-rig", title: "Rig Capacity" },
       drilling: { panel: "panel-drilling", actions: "actions-drilling", tab: "tab-drilling", title: "Drilling Summary" },
       boxplot: { panel: "panel-boxplot", actions: "actions-boxplot", tab: "tab-boxplot", title: "Box & Whisker" },
       ai: { panel: "panel-ai", actions: "actions-ai", tab: "tab-ai", title: "Saran AI" },
@@ -1757,6 +1758,7 @@
     if (title) title.textContent = names[active].title;
     try { localStorage.setItem(TAB_KEY, active); } catch (err) { /* storage unavailable */ }
     if (active === "casing") draw();
+    else if (active === "rig" && window.RigCapacity) window.RigCapacity.refreshWells();
     else if (active === "drilling" && window.DrillingSummary) window.DrillingSummary.draw();
     else if (active === "boxplot" && window.BoxWhisker) window.BoxWhisker.draw();
     else requestAnimationFrame(() => window.dispatchEvent(new Event("resize")));
@@ -1765,6 +1767,7 @@
   function bind() {
     document.getElementById("tab-azimuth").addEventListener("click", () => activate("azimuth"));
     document.getElementById("tab-casing").addEventListener("click", () => activate("casing"));
+    document.getElementById("tab-rig")?.addEventListener("click", () => activate("rig"));
     document.getElementById("tab-drilling").addEventListener("click", () => activate("drilling"));
     document.getElementById("tab-boxplot").addEventListener("click", () => activate("boxplot"));
     const tabAi = document.getElementById("tab-ai");
