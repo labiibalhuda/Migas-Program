@@ -83,6 +83,7 @@
           <div class="tp-actions">
             <button type="button" class="btn ghost" id="tp-copy-image">Copy image</button>
             <button type="button" class="btn" id="tp-download-image">Download PNG</button>
+            <button type="button" class="btn ghost" id="tp-open-utm">Koordinat sumur</button>
           </div>
           <p class="micro" id="tp-export-status" role="status"></p>
         </div>
@@ -127,6 +128,7 @@
     });
     $("tp-copy-image").addEventListener("click", () => exportImage(true));
     $("tp-download-image").addEventListener("click", () => exportImage(false));
+    window.WellCoordinateConverter.mount($("tp-open-utm"));
     bindLegend();
     if (window.ResizeObserver) new ResizeObserver(requestDraw).observe($("tp-scroll"));
     else window.addEventListener("resize", requestDraw);
