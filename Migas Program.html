@@ -6,9 +6,11 @@
   <title>Gambar Sumur</title>
   <link rel="stylesheet" href="shared/styles.css?v=20261106b" />
   <link rel="stylesheet" href="azimuth/azimuth.css?v=20261102d" />
-  <link rel="stylesheet" href="casing/casing.css?v=20261128a" />
-  <link rel="stylesheet" href="rig/rig.css" />
-  <link rel="stylesheet" href="drilling/drilling.css?v=20261126b" />
+  <link rel="stylesheet" href="casing/casing.css?v=20261209b" />
+  <link rel="stylesheet" href="trajectory/profile.css?v=20261209b" />
+  <link rel="stylesheet" href="ai/mud-report.css?v=20261209" />
+  <link rel="stylesheet" href="rig/rig.css?v=20261209" />
+  <link rel="stylesheet" href="drilling/drilling.css?v=20261209" />
   <link rel="stylesheet" href="boxplot/boxplot.css?v=20261102d" />
 </head>
 <body>
@@ -26,6 +28,10 @@
         <button type="button" class="tab" id="tab-casing" role="tab" aria-selected="false" aria-controls="panel-casing" title="Kedalaman setting casing">
           <span class="tab-label">Casing</span>
           <span class="tab-sub">Setting depth</span>
+        </button>
+        <button type="button" class="tab" id="tab-trajectory-profile" role="tab" aria-selected="false" aria-controls="panel-trajectory-profile">
+          <span class="tab-label">Well Trajectory Profile</span>
+          <span class="tab-sub">Vertical section</span>
         </button>
         <button type="button" class="tab" id="tab-rig" role="tab" aria-selected="false" aria-controls="panel-rig">
           <span class="tab-label">Rig Capacity</span>
@@ -299,7 +305,7 @@
 
       <section>
         <h2>Sumur</h2>
-        <p class="panel-lead">Isi <b>MD shoe</b> dan <b>TVD shoe</b>. Casing digambar dari 0 TVD. Warna yang sama pada sumur berurutan digabung di header.</p>
+        <p class="panel-lead">Isi <b>MD shoe</b> dan <b>TVD shoe</b>, atau tambahkan survei untuk menghitung TVD dari MD. Casing digambar dari 0 TVD.</p>
         <details class="fold">
           <summary>Cara mengisi casing &amp; liner</summary>
           <p class="micro">Kosongkan Top of liner bila belum ada data: liner digambar lebih tinggi supaya sambungan ke casing terdalam terlihat. Isi Top of liner untuk kedalaman TVD pasti. Garis biasa = casing; putus-putus = open hole / liner perforated.</p>
@@ -368,6 +374,7 @@
     </main>
   </div>
 
+  <div class="layout wide tp-layout" id="panel-trajectory-profile" role="tabpanel" aria-labelledby="tab-trajectory-profile" hidden></div>
   <div class="layout wide rig-layout" id="panel-rig" role="tabpanel" aria-labelledby="tab-rig" hidden>
     <aside class="panel">
       <form id="rig-form">
@@ -420,6 +427,7 @@
             <div class="rig-card"><span>Beban hook maksimum</span><strong id="rig-max-load"></strong><span id="rig-load-case"></span></div>
             <div class="rig-card"><span>Daya drawworks maksimum</span><strong id="rig-max-hp"></strong><span id="rig-hp-case"></span></div>
           </div>
+          <p class="micro"><a href="#rig-reports">Laporan presentasi dan ekspor</a></p>
           <h3>Perhitungan per string</h3>
           <div class="rig-table-scroll" tabindex="0" role="region" aria-label="Perhitungan per string">
             <table class="rig-table" id="rig-case-results"></table>
@@ -428,6 +436,7 @@
           <div class="rig-table-scroll" tabindex="0" role="region" aria-label="Sensitivitas daya">
             <table class="rig-table" id="rig-sensitivity"></table>
           </div>
+          <div id="rig-reports"></div>
         </div>
         <details class="rig-method">
           <summary>Metode perhitungan</summary>
@@ -603,7 +612,7 @@
         <label class="ds-symbol-field">Ukuran simbol
           <input id="ds-symbol" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" placeholder="9" />
         </label>
-        <p class="micro">Klik kolom Day, lalu tempel dari Excel. Setiap baris yang disalin menjadi satu masalah, urutannya Day, ft-MD, lalu ft-TVD. Kategori dipilih sendiri. Untuk beberapa baris sekaligus, centang atau seret kotak di kiri, lalu terapkan kategori atau hapus yang dipilih. Ukuran simbol mengatur besar penanda di grafik.</p>
+        <p class="micro">Tempel data dari Excel mulai dari kolom Day, dengan urutan Day, ft-MD, lalu ft-TVD. Untuk mengganti beberapa kategori sekaligus, centang baris lalu buka Kategori pada salah satu baris yang dicentang.</p>
         <section class="ds-category-manager" id="ds-category-manager" aria-labelledby="ds-category-heading">
           <h3 id="ds-category-heading">Tambah kategori masalah manual</h3>
           <p class="micro">Buat jenis masalah baru di sini. Pilih nama dan warna; bentuk simbol untuk marker dan legenda akan dibuat otomatis. Setelah ditambahkan, kategori langsung tersedia pada kolom Kategori di tabel masalah.</p>
@@ -627,7 +636,8 @@
           <button type="button" class="btn" id="ds-bulk-apply" disabled>Terapkan</button>
           <button type="button" class="btn ghost" id="ds-bulk-delete" disabled>Hapus dipilih</button>
         </div>
-        <div id="ds-events"></div>
+        <div id="ds-events" tabindex="0" role="region" aria-label="Tabel masalah sumur"></div>
+        <p class="ds-event-status" id="ds-event-status" role="status"></p>
         <button type="button" class="btn ghost" id="ds-add-event">Tambah masalah</button>
       </section>
     </main>
@@ -763,13 +773,16 @@
       </section>
       <section>
         <h2>3. Usulan lumpur drilling</h2>
-        <p class="micro">AI memakai data drilling summary (seksi lubang, formasi, masalah per kedalaman) dan properti lumpur historis dari tab Box Plot. Hasil muncul di kanan, per seksi lubang.</p>
+        <p class="micro">Pilih sumur target dan sumber formasi. Analisis juga memakai masalah drilling, PP/FG, dan properti lumpur dari Box Plot jika tersedia.</p>
         <label>Nama sumur proposed
           <select id="ai-mud-name">
             <option value="">Pilih sumur dari Casing Setting Depth</option>
           </select>
         </label>
-        <p class="micro">Daftar mengikuti sumur yang terdaftar pada tab Casing Setting Depth. Sumur terpilih menjadi target desain lumpur.</p>
+        <label>Sumber formasi dan litologi
+          <select id="ai-mud-source"><option value="auto">Otomatis · sumur target</option></select>
+        </label>
+        <p class="micro" id="ai-mud-source-status" role="status"></p>
         <label>Catatan desain (opsional)
           <textarea id="ai-mud-notes" rows="3" placeholder="Target formasi, batasan lumpur, dll."></textarea>
         </label>
@@ -838,7 +851,7 @@
           <label>Base URL (dari penyedia API)
             <input id="set-endpoint" type="text" placeholder="https://api.openai.com/v1" spellcheck="false" />
           </label>
-          <p class="micro">Tempel Base URL (biasanya berakhir <code>/v1</code>). Path <code>/chat/completions</code> ditambah otomatis. Gateway gratis (NbGate, dll.) sering memblokir panggilan dari browser — aplikasi mengirim lewat server lokal, jadi jalankan lewat <code>Start_Migas</code>, bukan buka file HTML langsung. Model: salin ID resmi dari dashboard (contoh free NbGate: <code>Gregv5/deepseek-v4.1-flash-free</code>). Kolom “API base URL” di bawah untuk server aplikasi, bukan AI.</p>
+          <p class="micro">Masukkan Base URL penyedia atau URL <code>/chat/completions</code> lengkap. Gunakan Model ID dari dashboard penyedia. API base URL di bagian berikutnya adalah alamat server Migas.</p>
         </section>
         <section class="field-group">
           <h3>Server &amp; folder data</h3>
@@ -861,7 +874,7 @@
         </section>
         <div class="row-actions">
           <button type="button" class="btn" id="settings-save">Simpan pengaturan</button>
-          <button type="button" class="btn ghost" id="settings-test-api">Uji AI Suggestion</button>
+          <button type="button" class="btn ghost" id="settings-test-api">Uji koneksi AI</button>
           <button type="button" class="btn ghost" id="settings-load-vps">Muat dari VPS</button>
         </div>
         <p class="status" id="settings-status" role="status"></p>
@@ -944,13 +957,19 @@
 <script src="shared/vendor/xlsx.full.min.js"></script>
   <script src="shared/vendor/jspdf.umd.min.js"></script>
   <script src="azimuth/azimuth.js?v=20261116c"></script>
-  <script src="casing/casing.js?v=20261209a"></script>
-  <script src="drilling/drilling.js?v=20261128a"></script>
+  <script src="trajectory/survey.js?v=20261209"></script>
+  <script src="trajectory/profile.js?v=20261209b"></script>
+  <script src="shared/lithology.js?v=20261209"></script>
+  <script src="casing/casing.js?v=20261209c"></script>
+  <script src="drilling/drilling.js?v=20261209c"></script>
   <script src="boxplot/boxplot.js?v=20261102f"></script>
   <script src="rig/calculation.js"></script>
-  <script src="rig/rig.js"></script>
-  <script src="shared/storage.js?v=20261209a"></script>
+  <script src="rig/reports.js?v=20261209"></script>
+  <script src="rig/rig.js?v=20261209"></script>
+  <script src="shared/storage.js?v=20261209b"></script>
   <script src="automl/automl.js?v=20261102l"></script>
-  <script src="ai/ai.js?v=20261130a"></script>
+  <script src="ai/connection.js?v=20261209"></script>
+  <script src="ai/mud-report.js?v=20261209"></script>
+  <script src="ai/ai.js?v=20261209"></script>
 </body>
 </html>

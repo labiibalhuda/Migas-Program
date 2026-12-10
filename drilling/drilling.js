@@ -161,6 +161,8 @@
   }
 
   const selectedEvents = new Set();
+  let categoryPicker;
+  let categoryTrigger = null;
   let selectAnchor = -1;
   let eventDrag = null;
   let focusAfter = null;
@@ -618,15 +620,6 @@
     return depthMode() === "tvd" ? item.depthTvd : item.depth;
   }
 
-  function subtitleText() {
-    const parts = [];
-    const custom = (state.subtitle || "").trim();
-    if (custom) parts.push(custom);
-    const td = depthMode() === "tvd" ? state.tdTvd : state.td;
-    if (td != null) parts.push(`TD: ${fmt(td)} ${depthUnitLabel()}`);
-    return parts.join(" | ");
-  }
-
   function curveSource() {
     const progress = state.progress
       .filter((item) => item.day != null && chartDepth(item) != null)
@@ -914,12 +907,12 @@
       .sort((a, b) => a.top - b.top || a.base - b.base);
   }
 
-  function sideSpec() {
+  function sideSpec(trackLeft) {
     const formations = validFormations();
     const well = selectedCasing();
     const meta = casingMeta();
     const unit = meta.unit;
-    let x = 0;
+    let x = trackLeft;
     let fm = null;
     if (state.showFormations && formations.length) {
       let nameW = 88;
@@ -927,8 +920,15 @@
         nameW = Math.max(nameW, textWidth(FONT, item.name || "Formasi") + 16);
       });
       nameW = Math.min(200, nameW);
-      fm = { colorX: 16, colorW: 28, nameX: 52, nameW, items: formations.map((item) => ({ ...item, color: styleColor(item.color) })) };
-      x = 52 + nameW + 24;
+      fm = {
+        left: x,
+        colorX: x + 14,
+        colorW: 24,
+        nameX: x + 56,
+        right: x + 56 + nameW,
+        items: formations.map((item) => ({ ...item, color: styleColor(item.color) }))
+      };
+      x = fm.right;
     }
     let casing = null;
     if (state.showCasing && well) {
@@ -949,16 +949,14 @@
       if (tdLine) textW = Math.max(textW, textWidth(FONT, tdLine), textWidth(FONT_BOLD, meta.endLabel));
       textW = Math.ceil(textW) + 8;
       const stick = 12 + Math.max(items.length - 1, 0) * 14;
-      const left = Math.max(x, 16);
+      const labelX = x + 2 * stick + 35;
       casing = {
-        left,
+        left: x,
+        center: x + stick + 6,
         name,
         items,
-        textW,
-        stick,
-        labelX: left + stick + 28,
-        right: left + stick + 28 + textW + 16,
-        unit,
+        labelX,
+        right: labelX + textW + 16,
         endLabel: meta.endLabel,
         tdMd: toChartFt(tdRaw, unit),
         tdLine,
@@ -968,10 +966,26 @@
     return { fm, casing, right: x };
   }
 
-  function placeCasing(casing, yOf, plotTop) {
+  function placeTrackLabels(labels, top, bottom, gap) {
+    labels.sort((a, b) => a.y - b.y);
+    let nextTop = top + 3;
+    labels.forEach((label) => {
+      label.top = Math.max(nextTop, label.y - label.h / 2);
+      nextTop = label.top + label.h + gap;
+    });
+    let nextBottom = bottom - 3;
+    for (let i = labels.length - 1; i >= 0; i -= 1) {
+      const label = labels[i];
+      label.top = Math.min(label.top, nextBottom - label.h);
+      nextBottom = label.top - gap;
+    }
+    return labels;
+  }
+
+  function placeCasing(casing, yOf, plotTop, plotBottom) {
     const pitch = 14;
     const ranked = casing.items.slice().sort((a, b) => b.shoeMd - a.shoeMd);
-    const stickLeft = casing.left + 8;
+    const stickLeft = casing.center + 7;
     casing.placed = casing.items.map((item) => {
       const index = Math.max(0, ranked.indexOf(item));
       const x = stickLeft + index * pitch;
@@ -980,15 +994,15 @@
         x,
         yTop: yOf(item.topMd),
         yShoe: yOf(item.shoeMd),
-        anchorX: x + (item.style === "openhole" ? 6 : 20)
+        anchorX: x + (item.style === "openhole" ? 6 : 14)
       };
     });
     const deepest = casing.placed.reduce((best, item) => (best == null || item.shoeMd > best.shoeMd ? item : best), null);
     casing.openHole = null;
     if (deepest && casing.tdMd != null && casing.tdMd > deepest.shoeMd + 0.5) {
-      casing.openHole = { x: deepest.x, y1: deepest.yShoe, y2: yOf(casing.tdMd) };
+      casing.openHole = { x: casing.center, y1: deepest.yShoe, y2: yOf(casing.tdMd) };
     } else if (!casing.placed.length && casing.tdMd != null) {
-      casing.openHole = { x: stickLeft, y1: yOf(0), y2: yOf(casing.tdMd) };
+      casing.openHole = { x: casing.center, y1: yOf(0), y2: yOf(casing.tdMd) };
     }
     const packs = [];
     casing.placed.forEach((item) => {
@@ -1002,17 +1016,8 @@
       const anchorX = casing.openHole ? casing.openHole.x + 6 : (deepest ? deepest.anchorX : stickLeft + 6);
       packs.push({ lines: [casing.endLabel, casing.tdLine], y: yOf(casing.tdMd), anchorX });
     }
-    packs.sort((a, b) => a.y - b.y);
-    let cursor = plotTop + 2;
-    packs.forEach((pack) => {
-      const height = pack.lines.length * 15;
-      let top = pack.y - height / 2;
-      if (top < cursor) top = cursor;
-      pack.top = top;
-      pack.h = height;
-      cursor = top + height + 8;
-    });
-    casing.labels = packs;
+    packs.forEach((pack) => { pack.h = pack.lines.length * 15; });
+    casing.labels = placeTrackLabels(packs, plotTop, plotBottom, 6);
   }
 
   function domainDepth() {
@@ -1242,13 +1247,10 @@
     const curveInfo = curveSource();
     const markersAll = plottedEvents();
     const markersIn = markersAll.filter((item) => categoryShown(item.category));
-    const side = sideSpec();
-    let drawable = curveInfo.points.length || markersAll.length || side.right > 0;
+    let drawable = curveInfo.points.length || markersAll.length;
     if (!drawable && state.viewMode === "compare") {
       drawable = visibleCompareWells().some((w) => (w.progress && w.progress.length) || (w.events && w.events.length));
     }
-    if (!drawable) return { empty: true, w: 920, h: 480 };
-
     const dayMax = domainDay();
     const depthMax = domainDepth();
     const depthStep = niceStep(depthMax);
@@ -1262,12 +1264,14 @@
     depthValues.forEach((depth) => {
       axisText = Math.max(axisText, textWidth(FONT, fmt(depth)));
     });
-    const plotLeft = side.right + 36 + Math.ceil(axisText) + 12;
-    const marginR = 36;
+    const trackLeft = Math.ceil(Math.max(axisText, textWidth(FONT_BOLD, depthUnitLabel()))) + 36;
+    const side = sideSpec(trackLeft);
+    if (!drawable && !side.fm && !side.casing) return { empty: true, w: 920, h: 480 };
+    const plotLeft = side.right;
+    const marginR = 24;
     const width = plotLeft + plotW + marginR;
-    const center = width / 2;
     const span = Math.max(dayMax - 1, 1);
-    const xOf = (day) => plotLeft + ((day - 1) / span) * plotW;
+    const xOf = (day) => plotLeft + 12 + ((day - 1) / span) * (plotW - 24);
     const dayValues = dayAxisValues(dayMax);
     const dayGaps = [];
     for (let i = 1; i < dayValues.length; i += 1) dayGaps.push(xOf(dayValues[i]) - xOf(dayValues[i - 1]));
@@ -1291,13 +1295,20 @@
       : 16;
     const dayLabelDrop = 8 + dayNumberExtent + 22;
 
-    const titleLines = wrapText(figureTitle(), TITLE_FONT, width - 48);
-    const subLines = wrapText(subtitleText(), SUB_FONT, width - 48);
-    let cursor = 16 + titleLines.length * 28;
-    if (subLines.length) cursor += subLines.length * 18 + 8;
-    else cursor += 4;
-    const plotTop = cursor + 18;
-    const plotH = 520;
+    const totals = [
+      { label: "TD sumur (MD)", value: state.td },
+      { label: "TD sumur (TVD)", value: state.tdTvd }
+    ].filter((item) => item.value != null).map((item) => ({
+      label: item.label,
+      value: `${fmt(item.value)} ft`
+    }));
+    const totalsWidth = totals.reduce((sum, item) => sum + Math.max(textWidth(FONT, item.label), textWidth(FONT_BOLD, item.value)) + 24, 0);
+    const titleWidth = width - 48 - totalsWidth;
+    const titleLines = wrapText(figureTitle(), TITLE_FONT, titleWidth);
+    const subLines = wrapText((state.subtitle || "").trim(), SUB_FONT, titleWidth);
+    const headerHeight = Math.max(56, 16 + titleLines.length * 28 + subLines.length * 18 + 8);
+    const plotTop = headerHeight + 30;
+    const plotH = Math.max(480, (side.fm?.items.length || 0) * 18 + 12, ((side.casing?.items.length || 0) + 1) * 36 + 12);
     const plotBottom = plotTop + plotH;
     const yOf = (depth) => plotTop + (Math.max(0, depth) / depthMax) * plotH;
     if (side.fm) {
@@ -1307,8 +1318,11 @@
         y1: yOf(item.top),
         y2: yOf(item.base)
       }));
+      side.fm.labels = placeTrackLabels(side.fm.bands.filter((band) => band.name).map((band) => ({
+        name: band.name, y: (band.y1 + band.y2) / 2, h: 13
+      })), plotTop, plotBottom, 4);
     }
-    if (side.casing) placeCasing(side.casing, yOf, plotTop);
+    if (side.casing) placeCasing(side.casing, yOf, plotTop, plotBottom);
 
     const curve = sortByDayPreservingInputOrder(curveInfo.points)
       .map((item) => ({ x: xOf(item.day), y: yOf(item.depth) }));
@@ -1381,24 +1395,20 @@
     const legendOffByStyle = !chartStyle().legend;
     const legend = legendOffByStyle
       ? { rows: [], height: 0, pitch: 22, swatch: 28, radius: 7 }
-      : legendLayout(legendItems, plotLeft, plotW);
-    let legendTop = plotBottom + dayLabelDrop + 8;
-    let y = legendTop + legend.height + 20;
-    if (side.casing) {
-      side.casing.labels.forEach((label) => {
-        y = Math.max(y, label.top + label.h + 20);
-      });
-    }
+      : legendLayout(legendItems, 24, width - 48);
+    const legendTop = plotBottom + dayLabelDrop + 8;
 
     return {
       empty: false,
       w: width,
-      h: Math.ceil(y),
-      center,
+      h: Math.ceil(legendTop + legend.height + 14),
+      totals,
+      totalsWidth,
+      headerHeight,
       titleLines,
       subLines,
       side,
-      depthLabelX: side.right + 16,
+      trackLeft,
       plotLeft,
       plotTop,
       plotW,
@@ -1460,7 +1470,7 @@
   }
 
   function shoeTipX(item, host) {
-    const pipeW = 3.2;
+    const pipeW = 1.8;
     const x = Math.round(item.x);
     const left = x - pipeW / 2;
     if (item.style === "openhole") return x + 2.6;
@@ -1468,19 +1478,19 @@
     return Math.max(left + pipeW + 6, Math.min(left + pipeW + 10, hostLeft - 1));
   }
 
-  function paintPipe(ctx, item, host) {
+  function paintPipe(ctx, item, host, color) {
     ctx.save();
-    ctx.strokeStyle = "#111111";
-    ctx.fillStyle = "#111111";
-    ctx.lineWidth = 3.2;
+    ctx.strokeStyle = color;
+    ctx.fillStyle = color;
+    ctx.lineWidth = 1.8;
     ctx.lineCap = "butt";
     const x = Math.round(item.x);
     const y1 = Math.round(item.yTop);
     const y2 = Math.round(item.yShoe);
-    const pipeW = 3.2;
+    const pipeW = 1.8;
     const left = x - pipeW / 2;
-    const hangH = 12;
-    const shoeH = 13;
+    const hangH = Math.min(8, Math.max(0, y2 - y1));
+    const shoeH = Math.min(7, Math.max(0, y2 - y1));
     const pipeTop = item.liner ? y1 + hangH : y1;
     if (item.style === "openhole" || item.style === "perforated") {
       ctx.setLineDash(item.style === "openhole" ? [10, 6] : [6, 5]);
@@ -1513,100 +1523,42 @@
     ctx.restore();
   }
 
-  function curveXAtY(curve, y) {
-    if (!curve || !curve.length) return null;
-    if (curve[0].y >= y - 0.01) return curve[0].x;
-    if (curve.length === 1) return null;
-    for (let i = 1; i < curve.length; i += 1) {
-      const a = curve[i - 1];
-      const b = curve[i];
-      const lo = Math.min(a.y, b.y);
-      const hi = Math.max(a.y, b.y);
-      if (y < lo - 0.01 || y > hi + 0.01) continue;
-      if (Math.abs(b.y - a.y) < 0.01) return Math.min(a.x, b.x);
-      const t = (y - a.y) / (b.y - a.y);
-      return a.x + Math.min(1, Math.max(0, t)) * (b.x - a.x);
-    }
-    return null;
-  }
-
-  function paintShoeGuides(ctx, figure) {
+  function paintSide(ctx, figure, skin) {
     const side = figure.side;
-    const placed = side && side.casing && side.casing.placed;
-    if (!placed || !placed.length) return;
-    const formationLeft = side.fm ? side.fm.colorX + side.fm.colorW : null;
-    const hosts = casingHosts(placed);
-    const plotRight = figure.plotLeft + figure.plotW;
     ctx.save();
-    ctx.strokeStyle = "#000000";
-    ctx.lineWidth = 1;
-    ctx.setLineDash([6, 4]);
-    const rows = new Map();
-    placed.forEach((item) => {
-      const y = crisp(item.yShoe);
-      if (y < figure.plotTop - 1 || y > figure.plotBottom + 1) return;
-      const left = formationLeft == null ? shoeTipX(item, hosts.get(item)) : formationLeft;
-      const prev = rows.get(y);
-      if (prev == null || left > prev) rows.set(y, left);
-    });
-    rows.forEach((left, y) => {
-      const hit = curveXAtY(figure.curve, y);
-      const right = Math.min(plotRight, hit == null ? plotRight : hit + 1.2);
-      if (right <= left + 4) return;
-      ctx.beginPath();
-      ctx.moveTo(left, y);
-      ctx.lineTo(right, y);
-      ctx.stroke();
-    });
-    ctx.restore();
-  }
-
-  function paintSide(ctx, figure) {
-    const side = figure.side;
-    if (!side || side.right <= 0) return;
-    ctx.save();
-    ctx.fillStyle = "#1c1915";
-    ctx.font = FONT_BOLD;
-    ctx.textBaseline = "bottom";
     if (side.fm) {
-      ctx.textAlign = "center";
-      ctx.fillText("Formasi", side.fm.colorX + (side.fm.nameX + side.fm.nameW - side.fm.colorX) / 2, figure.plotTop - 8);
-      side.fm.bands.forEach((band) => {
-        const height = Math.max(1, band.y2 - band.y1);
+      const fm = side.fm;
+      fm.bands.forEach((band) => {
         ctx.fillStyle = band.color;
-        ctx.fillRect(side.fm.colorX, band.y1, side.fm.colorW, height);
-        ctx.strokeStyle = "rgba(0,0,0,0.18)";
-        ctx.strokeRect(side.fm.colorX + 0.5, band.y1 + 0.5, side.fm.colorW - 1, Math.max(1, height - 1));
+        ctx.fillRect(fm.colorX, band.y1, fm.colorW, Math.max(1, band.y2 - band.y1));
+        ctx.fillStyle = skin.bg;
+        ctx.fillRect(fm.colorX, band.y2 - 1, fm.colorW, 1);
       });
-    }
-    paintShoeGuides(ctx, figure);
-    if (side.fm) {
-      side.fm.bands.forEach((band) => {
-        const height = Math.max(1, band.y2 - band.y1);
-        if (band.name && height >= 14) {
-          ctx.fillStyle = "#1c1915";
-          ctx.font = FONT;
-          ctx.textAlign = "left";
-          ctx.textBaseline = "middle";
-          ctx.fillText(band.name, side.fm.nameX, (band.y1 + band.y2) / 2);
-        }
+      ctx.font = FONT_BOLD;
+      ctx.textAlign = "left";
+      ctx.textBaseline = "middle";
+      fm.labels.forEach((label) => {
+        const center = label.top + label.h / 2;
+        paintTrackLeader(ctx, skin.frame, fm.colorX + fm.colorW, label.y, fm.nameX - 5, center);
+        ctx.fillStyle = skin.axis;
+        ctx.fillText(label.name, fm.nameX, center, fm.right - fm.nameX - 10);
       });
     }
     if (side.casing) {
       const casing = side.casing;
-      ctx.fillStyle = "#1c1915";
-      ctx.font = FONT_BOLD;
-      ctx.textAlign = "center";
-      ctx.textBaseline = "bottom";
-      ctx.fillText(casing.name, (casing.left + casing.right) / 2, figure.plotTop - 8);
       const hosts = casingHosts(casing.placed);
-      casing.placed.forEach((item) => paintPipe(ctx, item, hosts.get(item)));
+      casing.placed.forEach((item) => paintPipe(ctx, item, hosts.get(item), skin.axis));
+      ctx.save();
+      ctx.translate(casing.center * 2, 0);
+      ctx.scale(-1, 1);
+      casing.placed.forEach((item) => paintPipe(ctx, item, hosts.get(item), skin.axis));
+      ctx.restore();
       if (casing.openHole) {
         ctx.save();
-        ctx.strokeStyle = "#111111";
-        ctx.fillStyle = "#111111";
-        ctx.lineWidth = 2.8;
-        ctx.setLineDash([14, 8]);
+        ctx.strokeStyle = skin.axis;
+        ctx.fillStyle = skin.axis;
+        ctx.lineWidth = 1.4;
+        ctx.setLineDash([4, 4]);
         const x = Math.round(casing.openHole.x);
         const yStart = Math.round(casing.openHole.y1);
         const yEnd = Math.round(casing.openHole.y2);
@@ -1623,19 +1575,9 @@
         ctx.restore();
       }
       casing.labels.forEach((label) => {
-        const shift = Math.abs((label.top + label.h / 2) - label.y);
-        if (shift > 22) {
-          ctx.strokeStyle = "#b7b1a6";
-          ctx.lineWidth = 1;
-          ctx.setLineDash([2, 2]);
-          ctx.beginPath();
-          ctx.moveTo(label.anchorX, crisp(label.y));
-          ctx.lineTo(casing.labelX - 4, crisp(label.top + 7));
-          ctx.stroke();
-          ctx.setLineDash([]);
-        }
+        paintTrackLeader(ctx, skin.frame, label.anchorX, label.y, casing.labelX - 6, label.top + 13);
         label.lines.forEach((line, index) => {
-          ctx.fillStyle = "#1c1915";
+          ctx.fillStyle = index === 0 ? skin.title : skin.axis;
           ctx.font = index === 0 ? FONT_BOLD : FONT;
           ctx.textAlign = "left";
           ctx.textBaseline = "top";
@@ -1644,6 +1586,16 @@
       });
     }
     ctx.restore();
+  }
+
+  function paintTrackLeader(ctx, color, x, y, endX, endY) {
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(x, crisp(y));
+    ctx.lineTo(Math.max(x, endX - 10), crisp(y));
+    ctx.lineTo(endX, crisp(endY));
+    ctx.stroke();
   }
 
   function paint(ctx, figure) {
@@ -1661,15 +1613,62 @@
 
     ctx.fillStyle = skin.title;
     ctx.font = TITLE_FONT;
-    ctx.textAlign = "center";
+    ctx.textAlign = "left";
     ctx.textBaseline = "top";
-    figure.titleLines.forEach((line, index) => ctx.fillText(line, figure.center, 14 + index * 28));
+    figure.titleLines.forEach((line, index) => ctx.fillText(line, 24, 14 + index * 28));
     ctx.fillStyle = skin.axis;
     ctx.font = SUB_FONT;
     const subTop = 14 + figure.titleLines.length * 28;
-    figure.subLines.forEach((line, index) => ctx.fillText(line, figure.center, subTop + index * 18));
+    figure.subLines.forEach((line, index) => ctx.fillText(line, 24, subTop + index * 18));
+    let statX = figure.w - 24 - figure.totalsWidth;
+    figure.totals.forEach(({ label, value }) => {
+      ctx.fillStyle = skin.frame;
+      ctx.fillRect(statX, 14, 2, 33);
+      ctx.fillStyle = skin.axis;
+      ctx.font = FONT;
+      ctx.fillText(label, statX + 9, 14);
+      ctx.fillStyle = skin.title;
+      ctx.font = FONT_BOLD;
+      ctx.fillText(value, statX + 9, 32);
+      statX += Math.max(textWidth(FONT, label), textWidth(FONT_BOLD, value)) + 24;
+    });
 
-    paintSide(ctx, figure);
+    const plotRight = figure.plotLeft + figure.plotW;
+    ctx.save();
+    ctx.fillStyle = skin.axis;
+    ctx.globalAlpha = 0.065;
+    ctx.fillRect(24, figure.headerHeight, plotRight - 24, figure.plotTop - figure.headerHeight);
+    ctx.globalAlpha = 0.027;
+    ctx.fillRect(figure.trackLeft, figure.plotTop, figure.plotLeft - figure.trackLeft, figure.plotH);
+    ctx.restore();
+    ctx.fillStyle = skin.title;
+    ctx.font = FONT_BOLD;
+    ctx.textBaseline = "middle";
+    const headingY = (figure.headerHeight + figure.plotTop) / 2;
+    ctx.textAlign = "right";
+    ctx.fillText(depthUnitLabel(), figure.trackLeft - 10, headingY);
+    ctx.textAlign = "left";
+    const { fm, casing } = figure.side;
+    if (fm) ctx.fillText("Formasi", fm.left + 14, headingY);
+    if (casing) ctx.fillText(`Casing · ${casing.name}`, casing.left + 14, headingY, casing.right - casing.left - 28);
+    ctx.fillText("Profil pemboran", figure.plotLeft + 14, headingY);
+
+    ctx.strokeStyle = skin.grid;
+    ctx.lineWidth = 1;
+    figure.depthTicks.forEach((tick) => {
+      ctx.beginPath();
+      ctx.moveTo(figure.trackLeft - 5, crisp(tick.y));
+      ctx.lineTo(plotRight, crisp(tick.y));
+      ctx.stroke();
+    });
+    ctx.strokeStyle = skin.frame;
+    for (const x of new Set([figure.trackLeft, casing?.left ?? figure.plotLeft, figure.plotLeft, plotRight])) {
+      ctx.beginPath();
+      ctx.moveTo(crisp(x), figure.headerHeight);
+      ctx.lineTo(crisp(x), figure.plotBottom);
+      ctx.stroke();
+    }
+    paintSide(ctx, figure, skin);
 
     ctx.save();
     ctx.beginPath();
@@ -1677,12 +1676,6 @@
     ctx.clip();
     ctx.strokeStyle = skin.grid;
     ctx.lineWidth = 1;
-    figure.depthTicks.forEach((tick) => {
-      ctx.beginPath();
-      ctx.moveTo(figure.plotLeft, crisp(tick.y));
-      ctx.lineTo(figure.plotLeft + figure.plotW, crisp(tick.y));
-      ctx.stroke();
-    });
     figure.dayTicks.forEach((tick) => {
       if (tick.x <= figure.plotLeft + 1 || tick.x >= figure.plotLeft + figure.plotW - 1) return;
       ctx.beginPath();
@@ -1690,7 +1683,6 @@
       ctx.lineTo(crisp(tick.x), figure.plotTop + figure.plotH);
       ctx.stroke();
     });
-    paintShoeGuides(ctx, figure);
     if (figure.showDepth && figure.multiCurves && figure.multiCurves.length) {
       figure.multiCurves.forEach((curve) => {
         if (!curve.points || !curve.points.length) return;
@@ -1727,28 +1719,18 @@
     ctx.strokeStyle = skin.frame;
     ctx.lineWidth = 1;
     ctx.setLineDash([]);
-    ctx.strokeRect(crisp(figure.plotLeft), crisp(figure.plotTop), figure.plotW, figure.plotH);
+    ctx.strokeRect(crisp(figure.trackLeft), crisp(figure.plotTop), plotRight - figure.trackLeft, figure.plotH);
 
     figure.markers.forEach((marker) => {
       if (marker.x < figure.plotLeft - 8 || marker.x > figure.plotLeft + figure.plotW + 8) return;
       paintProblemIcon(ctx, marker.x, marker.y, symbolRadius(), marker.color, marker.icon);
     });
 
-    ctx.save();
-    ctx.translate(figure.depthLabelX || 16, (figure.plotTop + figure.plotBottom) / 2);
-    ctx.rotate(-Math.PI / 2);
-    ctx.fillStyle = skin.axis;
-    ctx.font = FONT_BOLD;
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.fillText(`Depth (${depthUnitLabel()})`, 0, 0);
-    ctx.restore();
-
     ctx.fillStyle = skin.axis;
     ctx.font = FONT;
     ctx.textAlign = "right";
     ctx.textBaseline = "middle";
-    figure.depthTicks.forEach((tick) => ctx.fillText(tick.label, figure.plotLeft - 8, tick.y));
+    figure.depthTicks.forEach((tick) => ctx.fillText(tick.label, figure.trackLeft - 10, tick.y));
 
     ctx.fillStyle = skin.axis;
     ctx.font = FONT;
@@ -1772,7 +1754,14 @@
     ctx.textBaseline = "top";
     ctx.fillText("Day", figure.plotLeft + figure.plotW / 2, figure.plotBottom + 8 + (figure.dayNumberExtent || 16) + 6);
 
-    paintLegend(ctx, figure);
+    if (figure.legend.rows.length) {
+      ctx.strokeStyle = skin.frame;
+      ctx.beginPath();
+      ctx.moveTo(24, crisp(figure.legendTop - 3));
+      ctx.lineTo(plotRight, crisp(figure.legendTop - 3));
+      ctx.stroke();
+      paintLegend(ctx, figure);
+    }
   }
 
   function formationIndex(depth, formations) {
@@ -2530,13 +2519,9 @@
     </div>`;
   }
 
-  function categoryOptions(value) {
-    const current = (value || "").trim();
-    const known = categoryCatalog().some((entry) => normCat(entry.name) === normCat(current));
-    const mark = (name) => name === current ? " selected" : "";
-    const extra = current && !known ? `<option value="${esc(current)}" selected>${esc(current)}</option>` : "";
-    const options = categoryCatalog().map((entry) => `<option value="${esc(entry.name)}"${mark(entry.name)}>${esc(entry.name)}</option>`).join("");
-    return `<option value=""${current ? "" : " selected"}>Pilih kategori</option>${extra}${options}`;
+  function categoryLabel(item) {
+    const name = item.category || "Pilih kategori";
+    return `<span class="ds-category-dot" style="--ds-category-color:${item.category ? normalizeColor(item.color) : "#94a3b8"}" aria-hidden="true"></span><span>${esc(name)}</span>`;
   }
 
   function eventHtml(item, index, total) {
@@ -2546,7 +2531,7 @@
       <td>${numInput("day", item.day, "1")}</td>
       <td>${numInput("depth", item.depth, "0")}</td>
       <td>${numInput("depthTvd", item.depthTvd, "0")}</td>
-      <td><select data-field="category" aria-label="Kategori">${categoryOptions(item.category)}</select></td>
+      <td><button type="button" class="ds-category-trigger" data-action="event-category" aria-haspopup="dialog" aria-expanded="false" aria-controls="ds-category-picker" aria-label="Kategori, ${esc(item.category || "Pilih kategori")}">${categoryLabel(item)}</button></td>
       <td><input data-field="color" type="color" value="${color}" aria-label="Warna kategori" /></td>
       <td><input data-field="description" type="text" spellcheck="true" value="${esc(item.description)}" /></td>
       <td>
@@ -2571,6 +2556,8 @@
     if (count) count.textContent = meta.items.length ? `· ${meta.items.length} ${meta.noun}` : "· kosong";
     if (!host) return;
     if (kind === "event") {
+      closeCategoryPicker(false);
+      document.getElementById("ds-event-status").textContent = "";
       const body = meta.items.length
         ? meta.items.map((item, index) => eventHtml(item, index, meta.items.length)).join("")
         : `<tr><td class="empty-cell" colspan="8">${meta.empty}</td></tr>`;
@@ -2674,7 +2661,7 @@
   function onEventPointerMove(event) {
     if (!eventDrag || event.pointerId !== eventDrag.pointerId) return;
     if (Math.hypot(event.clientX - eventDrag.x, event.clientY - eventDrag.y) > 4) eventDrag.moved = true;
-    const panel = document.querySelector("#panel-drilling .panel");
+    const panel = event.currentTarget;
     if (panel) {
       const rect = panel.getBoundingClientRect();
       if (event.clientY < rect.top + 36) panel.scrollTop -= 16;
@@ -2724,18 +2711,152 @@
     const select = document.getElementById("ds-bulk-category");
     const name = select ? select.value : "";
     if (!name || !selectedEvents.size) return;
+    assignEventCategory(selectedEvents, name);
+  }
+
+  function assignEventCategory(ids, name) {
     const color = colorForCategory(name);
-    let count = 0;
+    const changed = new Map();
     state.events.forEach((item) => {
-      if (!selectedEvents.has(item.id)) return;
+      if (!ids.has(item.id)) return;
       item.category = name;
       if (color) item.color = color;
-      count += 1;
+      changed.set(item.id, item);
+    });
+    if (!changed.size) return;
+    document.querySelectorAll("#ds-events [data-event]").forEach((row) => {
+      const item = changed.get(row.dataset.event);
+      if (!item) return;
+      const button = row.querySelector(".ds-category-trigger");
+      button.innerHTML = categoryLabel(item);
+      button.setAttribute("aria-label", `Kategori, ${name || "Pilih kategori"}`);
+      row.querySelector('[data-field="color"]').value = item.color;
     });
     persist();
-    renderList("event");
     requestDraw();
-    setStatus(count === 1 ? `1 masalah diubah ke ${name}.` : `${count} masalah diubah ke ${name}.`);
+    const message = name ? `${changed.size} masalah diubah ke ${name}.` : `Kategori dihapus dari ${changed.size} masalah.`;
+    document.getElementById("ds-event-status").textContent = message;
+    setStatus(message);
+  }
+
+  function closeCategoryPicker(restoreFocus = true) {
+    if (!categoryTrigger) return;
+    const button = categoryTrigger;
+    categoryTrigger = null;
+    button.setAttribute("aria-expanded", "false");
+    categoryPicker.hidePopover?.();
+    categoryPicker.hidden = true;
+    if (restoreFocus) button.focus({ preventScroll: true });
+  }
+
+  function positionCategoryPicker() {
+    if (!categoryTrigger) return;
+    const anchor = categoryTrigger.getBoundingClientRect();
+    const table = document.getElementById("ds-events").getBoundingClientRect();
+    if (anchor.bottom <= Math.max(0, table.top) || anchor.top >= Math.min(innerHeight, table.bottom)
+        || anchor.right <= Math.max(0, table.left) || anchor.left >= Math.min(innerWidth, table.right)) {
+      closeCategoryPicker(false);
+      return;
+    }
+    const width = categoryPicker.offsetWidth;
+    const height = categoryPicker.offsetHeight;
+    const below = anchor.bottom + 6;
+    const above = anchor.top - height - 6;
+    categoryPicker.style.left = Math.max(8, Math.min(anchor.left, innerWidth - width - 8)) + "px";
+    categoryPicker.style.top = Math.max(8, Math.min(innerHeight - height - 8,
+      below + height <= innerHeight - 8 ? below : above)) + "px";
+  }
+
+  function categoryTarget() {
+    const id = categoryTrigger.closest("[data-event]").dataset.event;
+    return selectedEvents.has(id) ? selectedEvents : new Set([id]);
+  }
+
+  function showCategoryChoices() {
+    const search = categoryPicker.querySelector("input");
+    const query = normCat(search.value);
+    const id = categoryTrigger.closest("[data-event]").dataset.event;
+    const current = state.events.find((item) => item.id === id);
+    const catalog = categoryCatalog().map((item) => ({ ...item, color: colorForCategory(item.name) }));
+    if (current?.category && !catalog.some((item) => normCat(item.name) === normCat(current.category))) {
+      catalog.push({ name: current.category, color: current.color });
+    }
+    const choices = catalog.filter(({ name }) => normCat(name).includes(query));
+    if (!query) choices.push({ name: "", color: "#94a3b8" });
+    categoryPicker.querySelector(".ds-category-choices").innerHTML = choices.length
+      ? choices.map(({ name, color }) =>
+        `<button type="button" data-category="${esc(name)}">${categoryLabel({ category: name || "Tanpa kategori", color })}</button>`).join("")
+      : '<p class="micro">Kategori tidak ditemukan.</p>';
+  }
+
+  function openCategoryPicker(button) {
+    const wasOpen = categoryTrigger === button;
+    closeCategoryPicker(false);
+    if (wasOpen) return;
+    categoryTrigger = button;
+    const targets = categoryTarget();
+    categoryPicker.querySelector("#ds-picker-scope").textContent = targets.size > 1
+      ? `Kategori akan diterapkan ke ${targets.size} baris yang dipilih.`
+      : "Kategori akan diterapkan ke baris ini.";
+    const search = categoryPicker.querySelector("input");
+    search.value = "";
+    showCategoryChoices();
+    categoryPicker.hidden = false;
+    categoryPicker.showPopover?.();
+    button.setAttribute("aria-expanded", "true");
+    positionCategoryPicker();
+    if (categoryTrigger) search.focus({ preventScroll: true });
+  }
+
+  function bindCategoryPicker() {
+    categoryPicker = document.createElement("div");
+    categoryPicker.id = "ds-category-picker";
+    categoryPicker.hidden = true;
+    categoryPicker.setAttribute("popover", "manual");
+    categoryPicker.setAttribute("role", "dialog");
+    categoryPicker.setAttribute("aria-labelledby", "ds-picker-title");
+    categoryPicker.setAttribute("aria-describedby", "ds-picker-scope");
+    categoryPicker.innerHTML = `<div class="ds-category-picker-head">
+      <h3 id="ds-picker-title">Pilih kategori</h3>
+      <p id="ds-picker-scope"></p>
+      <input type="search" aria-label="Cari kategori" placeholder="Cari kategori" autocomplete="off">
+    </div><div class="ds-category-choices"></div>`;
+    document.body.append(categoryPicker);
+    const search = categoryPicker.querySelector("input");
+    search.addEventListener("input", () => {
+      showCategoryChoices();
+      positionCategoryPicker();
+    });
+    categoryPicker.addEventListener("click", (event) => {
+      const choice = event.target.closest("[data-category]");
+      if (!choice) return;
+      const ids = categoryTarget();
+      const name = choice.dataset.category;
+      closeCategoryPicker();
+      assignEventCategory(ids, name);
+    });
+    categoryPicker.addEventListener("keydown", (event) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        closeCategoryPicker();
+        return;
+      }
+      const buttons = [...categoryPicker.querySelectorAll("[data-category]")];
+      if (event.key === "Enter" && event.target === search && buttons.length === 1) buttons[0].click();
+      if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+      event.preventDefault();
+      const index = buttons.indexOf(event.target) + (event.key === "ArrowDown" ? 1 : -1);
+      (buttons[index] || search).focus();
+    });
+    document.addEventListener("pointerdown", (event) => {
+      if (categoryTrigger && !categoryPicker.contains(event.target) && !event.target.closest(".ds-category-trigger")) {
+        closeCategoryPicker(false);
+      }
+    });
+    window.addEventListener("scroll", (event) => {
+      if (!(event.target instanceof Node && categoryPicker.contains(event.target))) positionCategoryPicker();
+    }, true);
+    window.addEventListener("resize", positionCategoryPicker);
   }
 
   function deleteSelectedEvents() {
@@ -2769,6 +2890,7 @@
         <label>TVD atas (ft-TVD)${numInput("topTvd", item.topTvd == null ? 0 : item.topTvd, "0")}</label>
         <label>TVD bawah (ft-TVD)${numInput("baseTvd", item.baseTvd, "0")}</label>
       </div>
+      <label>Litologi ${window.Lithology.selectorHtml(item.lithology)}</label>
     </div>`;
   }
 
@@ -2861,23 +2983,6 @@
   }
 
   function applyEventField(item, field, input, root) {
-    if (field === "category") {
-      const color = colorForCategory(input.value);
-      item.category = input.value;
-      if (!color) return;
-      const key = normCat(item.category);
-      const previous = PREVIOUS_CATEGORY_COLORS[key] || [];
-      state.events.forEach((other) => {
-        if (other !== item && normCat(other.category) !== key) return;
-        const current = normalizeColor(other.color);
-        if (other !== item && !previous.includes(current) && current !== color) return;
-        other.color = color;
-        const otherRoot = other === item ? root : document.querySelector(`[data-event="${other.id}"]`);
-        const colorInput = otherRoot && otherRoot.querySelector('[data-field="color"]');
-        if (colorInput) colorInput.value = color;
-      });
-      return;
-    }
     if (field === "description") {
       item.description = input.value;
       return;
@@ -2886,6 +2991,7 @@
       item.color = normalizeColor(input.value);
       const key = normCat(item.category);
       if (!key) return;
+      root.querySelector(".ds-category-dot").style.setProperty("--ds-category-color", item.color);
       state.events.forEach((other) => {
         if (other.id === item.id || normCat(other.category) !== key) return;
         other.color = item.color;
@@ -2893,6 +2999,7 @@
         if (!otherRoot) return;
         const colorInput = otherRoot.querySelector('[data-field="color"]');
         if (colorInput) colorInput.value = item.color;
+        otherRoot.querySelector(".ds-category-dot").style.setProperty("--ds-category-color", item.color);
       });
       return;
     }
@@ -2926,6 +3033,7 @@
       if (!item) return;
       if (field === "name") item.name = input.value;
       else if (field === "color") item.color = normalizeColor(input.value);
+      else if (field === "lithology") item.lithology = window.Lithology.normalize(input.value);
       else if (field === "topMd" || field === "baseMd" || field === "topTvd" || field === "baseTvd") {
         const read = readMeasured(input, 0);
         if (!read.ok) return;
@@ -2951,6 +3059,10 @@
     const button = event.target.closest("button");
     if (!button || button.disabled) return;
     const action = button.dataset.action || "";
+    if (action === "event-category") {
+      openCategoryPicker(button);
+      return;
+    }
     const match = /^(progress|event)-(up|down|delete)$/.exec(action);
     if (!match) return;
     const kind = match[1];
@@ -3405,6 +3517,7 @@
       id: raw.id || uid(),
       name: raw.name || "",
       color: normalizeColor(raw.color || FM_COLORS[0]),
+      lithology: window.Lithology.normalize(raw.lithology),
       topMd: top == null ? 0 : (top >= 0 ? top : null),
       baseMd: base != null && base >= 0 ? base : null,
       topTvd: topTvd == null ? 0 : (topTvd >= 0 ? topTvd : null),
@@ -3443,6 +3556,7 @@
       formations: Array.isArray(data.formations) ? data.formations.map(normalizeFormation) : [],
       progress: Array.isArray(data.progress) ? data.progress.map(normalizeProgress) : [],
       events: Array.isArray(data.events) ? data.events.map(normalizeEvent) : [],
+      customCategories: data.customCategories,
       // CRITICAL: preserve multi-well payload
       viewMode: data.viewMode,
       activeWellId: data.activeWellId,
@@ -3536,6 +3650,7 @@
     const selected = document.querySelector('.tab[aria-selected="true"]');
     if (!selected) return "azimuth";
     if (selected.id === "tab-casing") return "casing";
+    if (selected.id === "tab-trajectory-profile") return "trajectory-profile";
     if (selected.id === "tab-drilling") return "drilling";
     if (selected.id === "tab-boxplot") return "boxplot";
     if (selected.id === "tab-ai") return "ai";
@@ -3932,6 +4047,7 @@
   }
 
   function bind() {
+    bindCategoryPicker();
     ["ds-progress", "ds-events", "ds-formations"].forEach((id) => {
       const host = document.getElementById(id);
       host.addEventListener("input", onField);
@@ -4290,6 +4406,20 @@
   }
 
   bootState();
-  window.DrillingSummary = { draw, snapshot, load: loadProject };
+  function formationWells() {
+    return state.wells.map(well => {
+      const current = well.id === state.activeWellId;
+      const formations = current ? state.formations : well.formations || [];
+      return {
+        id: well.id,
+        name: (current ? state.well : well.name) || "Sumur",
+        casingWellId: current ? state.casingWellId : well.casingWellId,
+        formations: formations.filter(item => item.name?.trim() && Number.isFinite(item.topMd) && item.topMd >= 0)
+          .map(item => ({ id: item.id, name: item.name, md: item.topMd }))
+      };
+    });
+  }
+
+  window.DrillingSummary = { draw, snapshot, load: loadProject, formationWells };
   document.addEventListener("DOMContentLoaded", init);
 })();

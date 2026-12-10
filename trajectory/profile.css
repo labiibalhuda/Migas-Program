@@ -1,0 +1,101 @@
+.tp-layout {
+  grid-template-columns: minmax(300px, 330px) minmax(0, 1fr);
+  align-items: start;
+  gap: 15px;
+  --tp-navy: #153451;
+  --tp-muted: #51667c;
+  --tp-line: #dbe4ed;
+  --tp-wash: #f3f7fb;
+  color: #172d42;
+}
+.tp-card {
+  min-width: 0;
+  background: #fff;
+  border: 1px solid var(--tp-line);
+  border-radius: 11px;
+  box-shadow: 0 4px 16px #142f4e08;
+}
+.tp-side { padding: 15px; }
+.tp-side section + section { margin-top: 14px; padding-top: 13px; border-top: 1px solid var(--tp-line); }
+.tp-side h2 { margin: 0 0 9px; font-size: 14px; color: var(--tp-navy); }
+.tp-side label { color: var(--tp-navy); font-size: 12px; font-weight: 650; }
+.tp-side label select { width: 100%; }
+.tp-side .micro { margin: 6px 0; color: var(--tp-muted); }
+.tp-side .micro:empty { display: none; }
+.tp-side .check-line { display: flex; margin: 6px 0; color: var(--tp-navy); }
+.tp-side input[type="checkbox"] { accent-color: #087d77; }
+.tp-side .btn { padding: 5px 8px; font-size: 12px; }
+.tp-side select, .tp-side input[type="number"], .tp-side input[type="text"], .tp-side textarea {
+  min-width: 0;
+  border: 1px solid #c9d7e4;
+  border-radius: 6px;
+  background: #fff;
+  color: #172d42;
+}
+.tp-azimuth {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 8px;
+  padding: 7px 9px;
+  border-radius: 6px;
+  background: var(--tp-wash);
+  font-size: 12px;
+  font-weight: 650;
+  color: var(--tp-navy);
+}
+.tp-azimuth output { font-weight: 750; font-variant-numeric: tabular-nums; }
+.tp-markers { width: 100%; table-layout: fixed; border-collapse: collapse; margin-bottom: 8px; font-size: 12px; }
+.tp-markers th, .tp-markers td { padding: 5px 3px; text-align: left; border-bottom: 1px solid #e4ecf4; }
+.tp-markers th { color: var(--tp-navy); background: var(--tp-wash); }
+.tp-markers th:nth-child(2) { width: 67px; }
+.tp-markers th:nth-child(3) { width: 79px; }
+.tp-markers th:nth-child(4) { width: 25px; }
+.tp-markers input, .tp-markers select { width: 100%; margin: 0; padding: 5px 4px; font-size: 11px; }
+.tp-markers td .btn { padding: 4px 5px; }
+.tp-paste { margin-top: 9px; }
+.tp-paste summary { color: #0b6964; cursor: pointer; font-size: 12px; font-weight: 700; }
+.tp-paste label { margin-top: 8px; }
+.tp-paste textarea { resize: vertical; font: 12px ui-monospace, monospace; }
+.tp-figure { border-top: 4px solid var(--tp-navy); }
+.tp-heading { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; padding: 15px 18px; border-bottom: 1px solid var(--tp-line); }
+.tp-heading h2 { margin: 0; color: var(--tp-navy); font-size: 20px; letter-spacing: -.02em; }
+.tp-heading p { margin: 4px 0 0; color: var(--tp-muted); font-size: 12px; }
+.tp-stats { display: flex; gap: 12px; margin: 0; font-variant-numeric: tabular-nums; }
+.tp-stats div { padding-left: 8px; border-left: 2px solid #b7cce0; }
+.tp-stats dt { font-size: 11px; color: var(--tp-muted); }
+.tp-stats dd { margin: 3px 0 0; color: var(--tp-navy); font-size: 14px; font-weight: 750; }
+#tp-scroll { overflow-x: auto; margin: 9px 11px 0; }
+.tp-chart-stage { position: relative; min-width: 640px; }
+#tp-chart { display: block; width: 100%; }
+#tp-legend-handle {
+  position: absolute;
+  padding: 0;
+  border: 0;
+  border-radius: 2px;
+  background: transparent;
+  cursor: grab;
+  touch-action: none;
+}
+#tp-legend-handle:active { cursor: grabbing; }
+#tp-legend-handle:focus-visible { outline: 2px solid #087d77; outline-offset: 2px; }
+#tp-legend-handle::after {
+  content: "";
+  position: absolute;
+  width: 10px;
+  height: 10px;
+  top: 6px;
+  right: 6px;
+  background: radial-gradient(circle, #7890a3 1px, transparent 1.4px) 0 0 / 5px 5px;
+}
+.tp-export { display: flex; flex-wrap: wrap; align-items: center; gap: 7px 12px; padding: 10px 18px 0; }
+.tp-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.tp-export .btn { font-size: 12px; padding: 5px 9px; }
+.tp-export p { margin: 0; color: var(--tp-muted); }
+.tp-axis-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px 10px; }
+.tp-axis-fields label { margin: 0; }
+.tp-axis-fields input { width: 100%; padding: 6px 7px; font-size: 12px; }
+@media (max-width: 900px) {
+  .tp-layout { grid-template-columns: minmax(0, 1fr); }
+}

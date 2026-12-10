@@ -1,6 +1,7 @@
 (function () {
   const STORAGE_KEY = "casing-setting-v1";
   const TAB_KEY = "gambar-sumur-tab";
+  const METRES_PER_FOOT = 0.3048;
   const FONT = "12px Arial, Helvetica, sans-serif";
   const FONT_BOLD = "700 12px Arial, Helvetica, sans-serif";
   const FONT_WELL = "700 15px Arial, Helvetica, sans-serif";
@@ -26,6 +27,7 @@
     wells: [],
     viewMode: "one", // one | selected | multi
     activeWellId: "",
+    profileWellId: "",
     showPpfg: false
   };
 
@@ -231,8 +233,11 @@
   }
 
   function describeCasing(casing, well) {
+    if (well.survey && casing.shoeMd != null && casing.shoeTvd == null) {
+      return { text: "MD shoe berada di luar cakupan survei.", warn: true };
+    }
     if (casing.shoeMd == null || casing.shoeTvd == null) {
-      return { text: "Isi MD dan TVD shoe.", warn: false };
+      return { text: well.survey ? "Isi MD shoe untuk menghitung TVD." : "Isi MD dan TVD shoe.", warn: false };
     }
     if (!isLiner(casing)) return { text: "Casing, dari 0 TVD sampai shoe.", warn: false };
     const topTvd = linerTop(casing, well);
@@ -254,6 +259,7 @@
   }
 
   function tdHint(well) {
+    if (well.survey) return { text: "TD MD dan TD TVD mengikuti stasiun terakhir survei.", warn: false };
     if (well.tdTvd == null && well.tdMd == null) {
       return { text: "Opsional. Label akhir diletakkan pada TVD ini.", warn: false };
     }
@@ -1052,8 +1058,9 @@
     setStatus("PDF berhasil diunduh.");
   }
 
-  function numInput(field, value, placeholder) {
-    return `<input data-field="${field}" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" placeholder="${esc(placeholder || "")}" value="${esc(numToInput(value))}" />`;
+  function numInput(field, value, placeholder, fromSurvey = false) {
+    const shown = fromSurvey && value != null ? Number(value.toFixed(2)) : value;
+    return `<input data-field="${field}" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" placeholder="${esc(placeholder || "")}" value="${esc(numToInput(shown))}"${fromSurvey ? " readonly" : ""} />`;
   }
 
   function setHint(el, hint) {
@@ -1079,6 +1086,7 @@
         <label>TVD atas ${numInput("topTvd", fm.topTvd)}</label>
         <label>TVD bawah ${numInput("baseTvd", fm.baseTvd)}</label>
       </div>
+      <label>Litologi ${window.Lithology.selectorHtml(fm.lithology)}</label>
       <p class="csg-hint${hint.warn ? " warn" : ""}" ${hint.text ? "" : "hidden"}>${esc(hint.text)}</p>
     </div>`;
   }
@@ -1097,7 +1105,7 @@
       </div>
       <div class="csg-nums">
         <label>Shoe MD ${numInput("shoeMd", casing.shoeMd)}</label>
-        <label>Shoe TVD ${numInput("shoeTvd", casing.shoeTvd)}</label>
+        <label>Shoe TVD ${numInput("shoeTvd", casing.shoeTvd, "", !!well.survey)}</label>
       </div>
       <div class="csg-nums csg-choice">
         <label>Jenis
@@ -1138,6 +1146,7 @@
         <button type="button" class="btn ${isActive ? "" : "ghost"} csg-activate" data-well-activate="${well.id}" title="Jadikan sumur aktif untuk mode Satu sumur">
           ${isActive ? "★ Aktif" : "Jadikan aktif"}
         </button>
+        <button type="button" class="btn ghost" data-action="well-copy">Duplikat sumur</button>
       </div>
       <div class="csg-well-head">
         <details class="csg-well" data-well="${well.id}"${openWells.has(well.id) ? " open" : ""}>
@@ -1148,10 +1157,18 @@
           </label>
           <p class="micro csg-kicker">Kedalaman akhir (${esc(state.unit)})</p>
         <div class="split">
-          <label>MD ${numInput("tdMd", well.tdMd)}</label>
-          <label>TVD ${numInput("tdTvd", well.tdTvd)}</label>
+          <label>MD ${numInput("tdMd", well.tdMd, "", !!well.survey)}</label>
+          <label>TVD ${numInput("tdTvd", well.tdTvd, "", !!well.survey)}</label>
         </div>
         <p class="csg-hint td-hint${hint.warn ? " warn" : ""}" ${hint.text ? "" : "hidden"}>${esc(hint.text)}</p>
+        <div class="csg-survey">
+          <strong>Survei trajektori</strong>
+          <p class="micro">${well.survey ? `${well.survey.length} stasiun · TD dan TVD shoe mengikuti survei.` : "Tempel atau unggah MD, Inc, dan Azi untuk mengisi TVD otomatis."}</p>
+          <div class="row-actions">
+            <button type="button" class="btn ghost" data-action="well-survey">Tempel / unggah survei</button>
+            ${well.survey ? '<button type="button" class="btn ghost" data-action="well-profile">Buka profil ↗</button>' : ""}
+          </div>
+        </div>
         <p class="micro csg-kicker">Rangkaian</p>
         ${casings}
         <div class="row-actions csg-well-nav">
@@ -1243,6 +1260,10 @@
       if (wellEl) syncWellColorInputs(wellEl, obj.color);
       return;
     }
+    if (field === "lithology") {
+      obj.lithology = window.Lithology.normalize(input.value);
+      return;
+    }
     if (field === "name" || field === "wellName" || field === "color" || field === "style" || field === "kind") {
       if (field === "style") obj.style = lineKind(input.value);
       else if (field === "kind") obj.kind = input.value === "liner" ? "liner" : "casing";
@@ -1272,7 +1293,7 @@
   function onField(event) {
     const input = event.target;
     const field = input.dataset ? input.dataset.field : "";
-    if (!field) return;
+    if (!field || input.readOnly) return;
     const fmEl = input.closest("[data-fm]");
     const wellEl = input.closest("[data-well]");
     if (fmEl) {
@@ -1288,6 +1309,10 @@
         const casing = well.casings.find((item) => item.id === casingEl.dataset.casing);
         if (!casing) return;
         applyValue(casing, field, input);
+        if (field === "shoeMd" && well.survey) {
+          updateSurveyShoe(casing, window.WellSurvey.model(well.survey));
+          casingEl.querySelector('[data-field="shoeTvd"]').value = numToInput(casing.shoeTvd == null ? null : Number(casing.shoeTvd.toFixed(2)));
+        }
         refreshCasingHints(wellEl, well);
       } else {
         applyValue(well, field, input);
@@ -1331,7 +1356,22 @@
     const well = state.wells[wellIndex];
     if (!well) return;
     const casingEl = button.closest("[data-casing]");
-    if (action === "casing-delete" && casingEl) {
+    if (action === "well-survey") {
+      openSurvey(well);
+      return;
+    } else if (action === "well-profile") {
+      selectProfileWell(well.id);
+      activate("trajectory-profile");
+      return;
+    } else if (action === "well-copy") {
+      const copy = copyWell(well);
+      state.wells.splice(wellIndex + 1, 0, copy);
+      state.activeWellId = copy.id;
+      openWells.add(copy.id);
+      focusAfter = { well: copy.id, field: "wellName" };
+      setStatus(`Salinan dari ${well.name || "sumur"} siap diedit.`);
+      document.dispatchEvent(new Event("migas-project-change"));
+    } else if (action === "casing-delete" && casingEl) {
       well.casings = well.casings.filter((item) => item.id !== casingEl.dataset.casing);
     } else if ((action === "casing-up" || action === "casing-down") && casingEl) {
       const index = well.casings.findIndex((item) => item.id === casingEl.dataset.casing);
@@ -1357,6 +1397,123 @@
     panelScroll(top);
     focusPending();
     requestDraw();
+  }
+
+  function copyWell(well) {
+    const original = well.name || "Sumur";
+    let name = `${original} (Salinan)`;
+    let index = 2;
+    while (state.wells.some(item => item.name === name)) name = `${original} (Salinan ${index++})`;
+    const copy = structuredClone(well);
+    copy.id = uid();
+    copy.name = name;
+    copy.casings.forEach(casing => { casing.id = uid(); });
+    delete copy.profile;
+    return copy;
+  }
+
+  function fromFeet(value) {
+    return state.unit === "m" ? value * METRES_PER_FOOT : value;
+  }
+
+  function toFeet(value) {
+    if (value == null) return null;
+    return state.unit === "m" ? value / METRES_PER_FOOT : value;
+  }
+
+  function updateSurveyShoe(casing, points) {
+    const td = points.at(-1).md;
+    const md = toFeet(casing.shoeMd);
+    const point = window.WellSurvey.pointAt(points, md != null && Math.abs(md - td) < 1e-8 ? td : md);
+    casing.shoeTvd = point ? fromFeet(point.tvd) : null;
+  }
+
+  function updateSurveyDepths(well) {
+    if (!well.survey) return;
+    const points = window.WellSurvey.model(well.survey);
+    const td = points.at(-1);
+    well.tdMd = fromFeet(td.md);
+    well.tdTvd = fromFeet(td.tvd);
+    well.casings.forEach(casing => updateSurveyShoe(casing, points));
+  }
+
+  let surveyDialog;
+  let surveyTarget;
+
+  function openSurvey(well) {
+    const form = surveyDialog.querySelector("form");
+    form.reset();
+    form.querySelector('[type="submit"]').disabled = false;
+    form.querySelector("[role=status]").textContent = "";
+    form.querySelector(".csg-survey-well").textContent = well.name || "Sumur";
+    form.elements.surveyText.value = well.survey
+      ? ["MD\tInc\tAzi", ...well.survey.map(({ md, inc, azi }) => [md, inc, azi].join("\t"))].join("\n") : "";
+    form.elements.surveyMode.value = "paste";
+    form.dispatchEvent(new Event("change"));
+    surveyTarget = { well };
+    surveyDialog.showModal();
+  }
+
+  function bindSurvey() {
+    surveyDialog = document.createElement("dialog");
+    surveyDialog.id = "csg-survey-dialog";
+    surveyDialog.setAttribute("aria-labelledby", "csg-survey-title");
+    surveyDialog.innerHTML = `<form>
+      <div class="csg-survey-heading"><div><h2 id="csg-survey-title">Survei trajektori</h2><p class="micro csg-survey-well"></p></div>
+        <button type="button" class="btn ghost" data-close-survey>Tutup</button></div>
+      <label>Metode masukan<select name="surveyMode"><option value="paste">Tempel Excel</option><option value="file">Unggah CSV / Excel</option></select></label>
+      <label data-survey-paste>Tempel kolom MD, Inc, Azi
+        <textarea name="surveyText" rows="6" spellcheck="false" placeholder="MD&#9;Inc&#9;Azi&#10;0&#9;0&#9;0&#10;1000&#9;10&#9;45"></textarea>
+      </label>
+      <label data-survey-upload hidden>Pilih file survei<input type="file" name="surveyFile" accept=".csv,.tsv,.txt,.xls,.xlsx"></label>
+      <p class="micro">MD dalam ft, Inc dan Azi dalam derajat. Mulai dari MD 0 dan akhiri pada TD. File Excel memakai lembar pertama.</p>
+      <p class="status" role="status"></p>
+      <button type="submit" class="btn">Terapkan survei</button>
+    </form>`;
+    document.body.append(surveyDialog);
+    const form = surveyDialog.querySelector("form");
+    const status = form.querySelector("[role=status]");
+    const submit = form.querySelector('[type="submit"]');
+    form.addEventListener("change", () => {
+      const upload = form.elements.surveyMode.value === "file";
+      form.querySelector("[data-survey-paste]").hidden = upload;
+      form.querySelector("[data-survey-upload]").hidden = !upload;
+    });
+    form.querySelector("[data-close-survey]").addEventListener("click", () => surveyDialog.close());
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const pending = surveyTarget;
+      status.textContent = "";
+      submit.disabled = true;
+      try {
+        let rows;
+        if (form.elements.surveyMode.value === "file") {
+          const file = form.elements.surveyFile.files[0];
+          if (!file) throw new Error("Pilih file survei.");
+          if (/\.xlsx?$/i.test(file.name)) {
+            const workbook = window.XLSX.read(await file.arrayBuffer(), { type: "array" });
+            const sheet = workbook.Sheets[workbook.SheetNames[0]];
+            rows = window.XLSX.utils.sheet_to_json(sheet, { header: 1, defval: "", blankrows: false });
+          } else rows = window.WellSurvey.textRows(await file.text());
+        } else rows = window.WellSurvey.textRows(form.elements.surveyText.value);
+        const survey = window.WellSurvey.parseRows(rows);
+        if (!surveyDialog.open || surveyTarget !== pending || !state.wells.includes(pending.well)) return;
+        pending.well.survey = survey;
+        updateSurveyDepths(pending.well);
+        surveyDialog.close();
+        persist();
+        const top = panelScroll();
+        renderWells();
+        panelScroll(top);
+        requestDraw();
+        setStatus(`${survey.length} stasiun survei diterapkan pada ${pending.well.name || "sumur"}.`);
+        document.dispatchEvent(new Event("migas-project-change"));
+      } catch (error) {
+        if (surveyTarget === pending) status.textContent = error.message || "Survei tidak dapat dibaca.";
+      } finally {
+        if (surveyTarget === pending) submit.disabled = false;
+      }
+    });
   }
 
   function refreshCasingHints(wellEl, well) {
@@ -1558,12 +1715,14 @@
     state.formations.forEach((fm) => { if (!fm.id) fm.id = uid(); });
     state.viewMode = data.viewMode === "selected" || data.viewMode === "multi" ? data.viewMode : "one";
     state.activeWellId = data.activeWellId || (state.wells[0] && state.wells[0].id) || "";
+    state.profileWellId = typeof data.profileWellId === "string" ? data.profileWellId : "";
     state.showPpfg = !!data.showPpfg;
     state.wells.forEach((w, index) => {
       if (!Array.isArray(w.pp)) w.pp = [];
       if (!Array.isArray(w.fg)) w.fg = [];
       if (w.selected == null) w.selected = true;
       if (!w.id) w.id = uid();
+      updateSurveyDepths(w);
     });
     if (state.activeWellId && !state.wells.some((w) => w.id === state.activeWellId) && state.wells[0]) {
       state.activeWellId = state.wells[0].id;
@@ -1603,6 +1762,7 @@
         formations: state.formations,
         formationLabelPositions: state.formationLabelPositions,
         endLabelPositions: state.endLabelPositions,
+        profileWellId: state.profileWellId,
         wells: state.wells
       }));
     } catch (err) { /* storage unavailable */ }
@@ -1649,6 +1809,7 @@
         name: fm.name || "",
         topTvd: numberOrNull(fm.topTvd),
         baseTvd: numberOrNull(fm.baseTvd),
+        lithology: window.Lithology.normalize(fm.lithology),
         color: fm.color || "#7A3412"
       })),
       wells: data.wells.map((well, index) => ({
@@ -1657,6 +1818,8 @@
         color: wellColor(well.color, index),
         tdMd: numberOrNull(well.tdMd),
         tdTvd: numberOrNull(well.tdTvd),
+        survey: window.WellSurvey.restore(well.survey),
+        profile: well.profile,
         casings: Array.isArray(well.casings) ? well.casings.map(normalizeCasing) : [],
         selected: well.selected !== false,
         pp: Array.isArray(well.pp) ? well.pp.map((p) => ({ depthTvd: numberOrNull(p.depthTvd), value: numberOrNull(p.value) })).filter((p) => p.depthTvd != null && p.value != null) : [],
@@ -1664,6 +1827,7 @@
       })),
       viewMode: data.viewMode,
       activeWellId: data.activeWellId,
+      profileWellId: data.profileWellId,
       showPpfg: data.showPpfg
     });
     return true;
@@ -1692,6 +1856,7 @@
       wells: state.wells,
       viewMode: state.viewMode,
       activeWellId: state.activeWellId,
+      profileWellId: state.profileWellId,
       showPpfg: !!state.showPpfg
     };
   }
@@ -1736,6 +1901,7 @@
     const names = {
       azimuth: { panel: "panel-azimuth", actions: "actions-azimuth", tab: "tab-azimuth", title: "Azimuth & Inklinasi" },
       casing: { panel: "panel-casing", actions: "actions-casing", tab: "tab-casing", title: "Casing Setting Depth" },
+      "trajectory-profile": { panel: "panel-trajectory-profile", actions: null, tab: "tab-trajectory-profile", title: "Well Trajectory Profile" },
       rig: { panel: "panel-rig", actions: null, tab: "tab-rig", title: "Rig Capacity" },
       drilling: { panel: "panel-drilling", actions: "actions-drilling", tab: "tab-drilling", title: "Drilling Summary" },
       boxplot: { panel: "panel-boxplot", actions: "actions-boxplot", tab: "tab-boxplot", title: "Box & Whisker" },
@@ -1758,6 +1924,7 @@
     if (title) title.textContent = names[active].title;
     try { localStorage.setItem(TAB_KEY, active); } catch (err) { /* storage unavailable */ }
     if (active === "casing") draw();
+    else if (active === "trajectory-profile") window.WellTrajectoryProfile.refresh();
     else if (active === "rig" && window.RigCapacity) window.RigCapacity.refreshWells();
     else if (active === "drilling" && window.DrillingSummary) window.DrillingSummary.draw();
     else if (active === "boxplot" && window.BoxWhisker) window.BoxWhisker.draw();
@@ -1765,8 +1932,10 @@
   }
 
   function bind() {
+    bindSurvey();
     document.getElementById("tab-azimuth").addEventListener("click", () => activate("azimuth"));
     document.getElementById("tab-casing").addEventListener("click", () => activate("casing"));
+    document.getElementById("tab-trajectory-profile").addEventListener("click", () => activate("trajectory-profile"));
     document.getElementById("tab-rig")?.addEventListener("click", () => activate("rig"));
     document.getElementById("tab-drilling").addEventListener("click", () => activate("drilling"));
     document.getElementById("tab-boxplot").addEventListener("click", () => activate("boxplot"));
@@ -1777,6 +1946,9 @@
     const tabGrabber = document.getElementById("tab-grabber");
     if (tabGrabber) tabGrabber.addEventListener("click", () => activate("grabber"));
     document.getElementById("csg-formations").addEventListener("input", onField);
+    document.getElementById("csg-formations").addEventListener("change", event => {
+      if (event.target.dataset.field === "lithology") onField(event);
+    });
     document.getElementById("csg-formations").addEventListener("click", onClick);
     document.getElementById("csg-wells").addEventListener("input", onField);
     document.getElementById("csg-wells").addEventListener("change", onField);
@@ -1881,7 +2053,17 @@
       requestDraw();
     });
     document.getElementById("csg-unit").addEventListener("change", (event) => {
-      state.unit = event.target.value === "m" ? "m" : "ft";
+      const unit = event.target.value === "m" ? "m" : "ft";
+      if (unit === state.unit) return;
+      const factor = unit === "m" ? METRES_PER_FOOT : 1 / METRES_PER_FOOT;
+      state.unit = unit;
+      state.wells.filter(well => well.survey).forEach(well => {
+        well.casings.forEach(casing => {
+          if (casing.shoeMd != null) casing.shoeMd *= factor;
+          if (casing.topTvd != null) casing.topTvd *= factor;
+        });
+        updateSurveyDepths(well);
+      });
       const top = panelScroll();
       persist();
       renderWells();
@@ -1950,7 +2132,7 @@
     let tab = "azimuth";
     try {
       const stored = localStorage.getItem(TAB_KEY);
-      if (stored === "casing" || stored === "drilling" || stored === "boxplot") tab = stored;
+      if (["casing", "drilling", "boxplot", "trajectory-profile"].includes(stored)) tab = stored;
     } catch (err) { tab = "azimuth"; }
     activate(tab);
   }
@@ -1959,6 +2141,7 @@
     return state.wells.map((well) => ({
       id: well.id,
       name: well.name || "",
+      hasSurvey: !!well.survey,
       tdMd: well.tdMd,
       tdTvd: well.tdTvd,
       casings: (well.casings || []).map((casing) => ({
@@ -1971,6 +2154,29 @@
         style: casing.style
       }))
     }));
+  }
+
+  function selectProfileWell(id) {
+    if (id != null) {
+      state.profileWellId = id;
+      persist();
+    }
+    return state.profileWellId || state.activeWellId;
+  }
+
+  function profileWell(id) {
+    const well = state.wells.find(item => item.id === id);
+    if (!well) return null;
+    return { id, name: well.name, survey: well.survey, profile: well.profile,
+      casings: well.casings.map(casing => ({ name: casing.name, md: toFeet(casing.shoeMd) })) };
+  }
+
+  function saveProfile(id, profile) {
+    const well = state.wells.find(item => item.id === id);
+    if (!well) return;
+    well.profile = profile;
+    persist();
+    document.dispatchEvent(new Event("migas-project-change"));
   }
 
   /** Render skema casing ke canvas lain tanpa mengubah state tab Casing. */
@@ -2102,11 +2308,14 @@
       color: wellColor(color, state.wells.length),
       tdMd: numberOrNull(well && well.tdMd),
       tdTvd: numberOrNull(well && well.tdTvd),
+      survey: window.WellSurvey.restore(well?.survey ?? existing?.survey),
+      profile: existing?.profile,
       casings: Array.isArray(well && well.casings) ? well.casings.map(normalizeCasing) : [],
       selected: true,
       pp: existing && Array.isArray(existing.pp) ? existing.pp.slice() : [],
       fg: existing && Array.isArray(existing.fg) ? existing.fg.slice() : []
     };
+    updateSurveyDepths(normalized);
     if (existing) {
       const idx = state.wells.indexOf(existing);
       state.wells[idx] = normalized;
@@ -2128,6 +2337,9 @@
     snapshot,
     load: loadProject,
     wells: publishedWells,
+    selectProfileWell,
+    profileWell,
+    saveProfile,
     renderPreview,
     exportFromData,
     addOrReplaceWell,

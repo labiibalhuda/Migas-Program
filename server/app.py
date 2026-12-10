@@ -140,9 +140,18 @@ def ai_chat_proxy():
     browser cannot call them directly. Finance-style apps work because they call
     from a backend; this endpoint does the same for Migas portable/local server.
     """
+    def tagged(response, stage):
+        response.headers["X-Migas-AI-Stage"] = stage
+        response.headers["Access-Control-Expose-Headers"] = "X-Migas-AI-Stage"
+        return response
+
+    def failed(message, status, stage="request"):
+        return tagged(jsonify({"ok": False, "error": message}), stage), status
+
     denied = require_auth()
     if denied:
-        return denied
+        response, status = denied
+        return tagged(response, "auth"), status
 
     payload = request.get_json(silent=True) or {}
     url = str(payload.get("url") or "").strip()
@@ -151,27 +160,27 @@ def ai_chat_proxy():
     extra_headers = payload.get("headers") or {}
 
     if not url:
-        return jsonify({"ok": False, "error": "url required"}), 400
+        return failed("url required", 400)
     if not api_key:
-        return jsonify({"ok": False, "error": "apiKey required"}), 400
+        return failed("apiKey required", 400)
     if not isinstance(body, dict):
-        return jsonify({"ok": False, "error": "body must be a JSON object"}), 400
+        return failed("body must be a JSON object", 400)
 
     from urllib.parse import urlparse
     import urllib.error
     import urllib.request
 
-    parsed = urlparse(url)
+    try:
+        parsed = urlparse(url)
+    except ValueError:
+        return failed("Invalid AI endpoint URL.", 400)
     if parsed.scheme not in ("http", "https"):
-        return jsonify({"ok": False, "error": "Only http/https AI endpoints are allowed."}), 400
-    if not parsed.netloc:
-        return jsonify({"ok": False, "error": "Invalid AI endpoint URL."}), 400
+        return failed("Only http/https AI endpoints are allowed.", 400)
+    if not parsed.hostname or parsed.username or parsed.password:
+        return failed("Invalid AI endpoint URL.", 400)
     path_l = (parsed.path or "").lower()
     if "chat/completions" not in path_l and not path_l.endswith("/completions"):
-        return jsonify({
-            "ok": False,
-            "error": "URL must be an OpenAI-compatible chat completions endpoint.",
-        }), 400
+        return failed("URL must be an OpenAI-compatible chat completions endpoint.", 400)
 
     headers = {
         "Content-Type": "application/json",
@@ -191,25 +200,36 @@ def ai_chat_proxy():
 
     raw = json.dumps(body, ensure_ascii=False).encode("utf-8")
     req = urllib.request.Request(url, data=raw, method="POST", headers=headers)
+
+    class NoRedirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, request, fp, code, msg, headers, newurl):
+            return None
+
     try:
-        with urllib.request.urlopen(req, timeout=120) as resp:
+        with urllib.request.build_opener(NoRedirect()).open(req, timeout=120) as resp:
             resp_body = resp.read()
             content_type = resp.headers.get("Content-Type") or "application/json"
-            return app.response_class(resp_body, status=resp.status, mimetype=content_type.split(";")[0].strip())
+            return tagged(app.response_class(resp_body, status=resp.status, mimetype=content_type.split(";")[0].strip()), "provider")
     except urllib.error.HTTPError as exc:
+        if 300 <= exc.code < 400:
+            return failed("Endpoint dialihkan. Gunakan URL tujuan langsung dari penyedia.", 400, "provider")
         err_body = exc.read() if hasattr(exc, "read") else b""
         content_type = exc.headers.get("Content-Type") if exc.headers else "application/json"
         if err_body:
-            return app.response_class(
+            return tagged(app.response_class(
                 err_body,
                 status=exc.code,
                 mimetype=(content_type or "application/json").split(";")[0].strip(),
-            )
-        return jsonify({"ok": False, "error": f"Upstream HTTP {exc.code}: {exc.reason}"}), exc.code
+            ), "provider")
+        return failed(f"Upstream HTTP {exc.code}: {exc.reason}", exc.code, "provider")
+    except TimeoutError:
+        return failed("Waktu tunggu penyedia AI habis.", 504, "timeout")
     except urllib.error.URLError as exc:
-        return jsonify({"ok": False, "error": f"Tidak bisa menghubungi AI provider: {exc.reason}"}), 502
+        if isinstance(exc.reason, TimeoutError):
+            return failed("Waktu tunggu penyedia AI habis.", 504, "timeout")
+        return failed(f"Tidak bisa menghubungi AI provider: {exc.reason}", 502, "network")
     except Exception as exc:
-        return jsonify({"ok": False, "error": f"Proxy AI gagal: {exc}"}), 502
+        return failed(f"Proxy AI gagal: {exc}", 502, "network")
 
 
 @app.get("/api/health")

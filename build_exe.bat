@@ -19,6 +19,7 @@ echo Building EXE with local .venv Python...
   --add-data "shared;shared" ^
   --add-data "azimuth;azimuth" ^
   --add-data "casing;casing" ^
+  --add-data "trajectory;trajectory" ^
   --add-data "rig;rig" ^
   --add-data "drilling;drilling" ^
   --add-data "boxplot;boxplot" ^

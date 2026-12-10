@@ -64,31 +64,8 @@
     localStorage.setItem(CACHE_KEY, JSON.stringify(cache));
   }
 
-  /**
-   * Penjual API memberi base URL (…/v1). Permintaan chat harus ke …/chat/completions.
-   * URL yang sudah berakhiran /chat/completions dipakai apa adanya.
-   */
-  function normalizeChatEndpoint(raw) {
-    let url = String(raw || "").trim().replace(/\s+/g, "");
-    if (!url) return "";
-    url = url.replace(/\/+$/, "");
-    if (/\/chat\/completions$/i.test(url)) return url;
-    try {
-      const parsed = new URL(url);
-      let path = (parsed.pathname || "").replace(/\/+$/, "");
-      if (!path) path = "/v1";
-      parsed.pathname = path + "/chat/completions";
-      parsed.hash = "";
-      return parsed.toString();
-    } catch (e) {
-      return url + "/chat/completions";
-    }
-  }
-
-  function endpointFor() {
-    const explicit = settings.endpoint && settings.endpoint.trim();
-    const raw = explicit || PROVIDER_ENDPOINTS[settings.provider] || PROVIDER_ENDPOINTS.openai;
-    return normalizeChatEndpoint(raw);
+  function validateAi(config) {
+    return window.MigasAIConnection.validate(config, PROVIDER_ENDPOINTS, PROVIDER_MODELS);
   }
 
   function setStatus(id, text) {
@@ -564,10 +541,6 @@
     });
   }
 
-  function isDemoProvider() {
-    return (settings.provider || "") === "demo";
-  }
-
   function tryParseJsonBlob(text) {
     if (!text) return null;
     const s = String(text);
@@ -652,6 +625,8 @@
           return (a.depthTvd != null ? a.depthTvd : 0) - (b.depthTvd != null ? b.depthTvd : 0);
         });
       map[key] = {
+        id: w.id,
+        casingWellId: w.casingWellId,
         name: w.name,
         tdMd: numOrNull(w.td),
         tdTvd: numOrNull(w.tdTvd),
@@ -849,20 +824,72 @@
     const snap = collectProjectSnapshot();
     const wells = snap.casing && Array.isArray(snap.casing.wells) ? snap.casing.wells : [];
     const named = wells.filter(function (well) { return String(well.name || "").trim(); });
-    const current = select.value;
+    const current = cache.mudInputs?.wellId;
     const active = snap.casing && named.find(function (well) { return well.id === snap.casing.activeWellId; });
-    const preferred = named.find(function (well) { return String(well.name).trim() === current; }) || active || named[0] || null;
-    select.innerHTML = '<option value="">Pilih sumur dari Casing Setting Depth</option>' +
-      named.map(function (well) {
-        const name = String(well.name).trim();
-        return '<option value="' + escHtml(name) + '">' + escHtml(name) + '</option>';
-      }).join("");
+    const preferred = named.find(well => well.id === current) || active || named[0] || null;
+    select.replaceChildren(...named.map(well => new Option(well.name.trim(), well.id)));
     select.disabled = !named.length;
-    if (preferred) select.value = String(preferred.name).trim();
+    if (preferred) select.value = preferred.id;
     if (!named.length) {
-      select.innerHTML = '<option value="">Belum ada sumur terdaftar</option>';
+      select.add(new Option("Belum ada sumur terdaftar", ""));
       setStatus("ai-mud-status", "Tambahkan nama sumur pada tab Casing Setting Depth terlebih dahulu.");
     }
+    const source = document.getElementById("ai-mud-source");
+    if (!source) return;
+    const chosen = String(cache.mudInputs?.source || "auto");
+    source.replaceChildren(new Option("Otomatis · sumur target", "auto"),
+      new Option("Casing Setting Depth · tabel formasi", "casing"),
+      ...mudDrillingWells(snap).map(well => new Option("Drilling Summary · " + well.name, "drilling:" + well.id)));
+    if (chosen.startsWith("drilling:") && !Array.from(source.options).some(option => option.value === chosen)) {
+      source.add(new Option("Drilling Summary · sumur sumber tidak ditemukan", chosen));
+    }
+    source.value = Array.from(source.options).some(option => option.value === chosen) ? chosen : "auto";
+    source.disabled = !preferred;
+    const formation = mudFormationSource(snap, preferred, source.value);
+    setStatus("ai-mud-source-status", formation.label + " · " + formation.rows.length + " formasi.");
+  }
+
+  function mudDrillingWells(snap) {
+    const drilling = snap.drilling;
+    if (drilling?.wells?.length) return drilling.wells;
+    return drilling?.well ? [{ id: "legacy", name: drilling.well, formations: drilling.formations }] : [];
+  }
+
+  function mudFormationSource(snap, target, mode) {
+    const wells = mudDrillingWells(snap);
+    const key = name => String(name || "").trim().toLowerCase();
+    const drilling = mode.startsWith("drilling:") ? wells.find(well => "drilling:" + well.id === mode) :
+      mode === "auto" && target ? wells.find(well => well.casingWellId === target.id && well.formations?.length) ||
+        wells.find(well => !well.casingWellId && key(well.name) === key(target.name) && well.formations?.length) : null;
+    const casing = !drilling && (mode === "auto" || mode === "casing");
+    const rows = (drilling ? drilling.formations || [] : casing ? snap.casing?.formations || [] : [])
+      .map(f => ({
+        name: String(f.name || "").trim(), color: f.color,
+        lithology: window.Lithology.normalize(f.lithology),
+        topMd: numOrNull(f.topMd), baseMd: numOrNull(f.baseMd),
+        topTvd: numOrNull(f.topTvd), baseTvd: numOrNull(f.baseTvd)
+      })).filter(f => f.name || f.baseMd != null || f.baseTvd != null);
+    const label = drilling ? "Drilling Summary · " + drilling.name :
+      casing ? "Casing Setting Depth · tabel formasi" : "Sumur sumber Drilling Summary tidak ditemukan";
+    return { label, rows, missing: !drilling && !casing };
+  }
+
+  function mudSnapshotInFeet(snap) {
+    if (snap.casing?.unit !== "m") return snap;
+    const feet = value => value == null ? null : value / 0.3048;
+    const casing = {
+      ...snap.casing, unit: "ft",
+      formations: (snap.casing.formations || []).map(f => ({
+        ...f, topTvd: feet(f.topTvd), baseTvd: feet(f.baseTvd),
+        topMd: feet(f.topMd), baseMd: feet(f.baseMd)
+      })),
+      wells: (snap.casing.wells || []).map(well => ({
+        ...well, tdMd: feet(well.tdMd), tdTvd: feet(well.tdTvd),
+        casings: (well.casings || []).map(c => ({ ...c, shoeMd: feet(c.shoeMd), shoeTvd: feet(c.shoeTvd), topTvd: feet(c.topTvd) }))
+      }))
+    };
+    // PP/FG and the Drilling Summary are already stored in feet.
+    return { ...snap, casing };
   }
 
   function mudColumns(snap) {
@@ -903,25 +930,20 @@
 
   // Hole sections: casing strings of the target well if present, else offset
   // casing, else formations, else one full-hole section. Never invented.
-  function holeSections(snap, wellName) {
-    const requested = String(wellName || "").trim().toLowerCase();
-    const casingWells = snap.casing && Array.isArray(snap.casing.wells) ? snap.casing.wells : [];
-    const casingWell = requested
-      ? (casingWells.find(function (w) { return (w.name || "").trim().toLowerCase() === requested; }) || null)
-      : (casingWells.find(function (w) { return snap.casing && w.id === snap.casing.activeWellId; }) || casingWells[0] || null);
+  function holeSections(casingWell, drill, formationRows) {
     const casingRows = (casingWell && Array.isArray(casingWell.casings) ? casingWell.casings : [])
       .map(function (c) {
         return { name: (c.name || "Casing").trim(),
           shoeTvd: numOrNull(c.shoeTvd), shoeMd: numOrNull(c.shoeMd) };
       })
       .filter(function (c) { return (c.shoeTvd != null && c.shoeTvd > 0) || (c.shoeMd != null && c.shoeMd > 0); });
-    const casingUsesTvd = casingRows.length && casingRows.every(function (c) { return c.shoeTvd != null; });
-    const casingUsesMd = casingRows.length && casingRows.every(function (c) { return c.shoeMd != null; });
-    const casings = casingUsesTvd
-      ? casingRows.sort(function (a, b) { return a.shoeTvd - b.shoeTvd; })
-      : casingUsesMd ? casingRows.sort(function (a, b) { return a.shoeMd - b.shoeMd; }) : [];
+    const allMd = casingRows.every(c => c.shoeMd > 0);
+    const casings = casingRows.sort((a, b) => allMd ? a.shoeMd - b.shoeMd : a.shoeTvd - b.shoeTvd);
+    const increasing = field => casings.every((c, i) => c[field] > (i ? casings[i - 1][field] : 0) && c[field] != null);
+    const casingUsesTvd = increasing("shoeTvd");
+    const casingUsesMd = increasing("shoeMd");
 
-    if (casings.length) {
+    if (casings.length && (casingUsesTvd || casingUsesMd)) {
       let prevTvd = 0, prevMd = 0;
       return casings.map(function (c, i) {
         const section = { section: c.name + (i === 0 ? " section" : ""),
@@ -936,53 +958,20 @@
       });
     }
 
-    // Prefer intervals from Drilling Summary before the shared casing formation table.
-    const drillMap = drillingByWellName(snap);
-    const drillKey = requested ? (drillMap[requested] ? requested : "") : Object.keys(drillMap)[0];
-    const drill = drillKey ? drillMap[drillKey] : null;
-    const drillingFormations = (drill && drill.formations || []).filter(function (f) {
-      return f.name || f.baseTvd != null || f.baseMd != null;
+    const formations = formationRows.filter(function (f) {
+      return f.baseTvd > (f.topTvd ?? 0) || f.baseMd > (f.topMd ?? 0);
     }).sort(function (a, b) {
       return (a.baseTvd != null ? a.baseTvd : a.baseMd || 0) -
         (b.baseTvd != null ? b.baseTvd : b.baseMd || 0);
     });
-    if (drillingFormations.length) {
-      let prevTvd = 0, prevMd = 0;
-      return drillingFormations.map(function (f) {
-        const section = { section: (f.name || "Formation interval").trim(),
-          topTvd: f.topTvd != null ? f.topTvd : prevTvd, baseTvd: f.baseTvd,
-          topMd: f.topMd != null ? f.topMd : prevMd, baseMd: f.baseMd,
-          source: "drilling formations" };
-        if (f.baseTvd != null) prevTvd = f.baseTvd;
-        if (f.baseMd != null) prevMd = f.baseMd;
-        return section;
-      }).filter(function (f) { return f.baseTvd != null || f.baseMd != null; });
-    }
-
-    const formations = (snap.casing && Array.isArray(snap.casing.formations) ? snap.casing.formations : [])
-      .filter(function (f) { return numOrNull(f.baseTvd) != null || numOrNull(f.baseMd) != null; })
-      .sort(function (a, b) {
-        return (numOrNull(a.baseTvd) || numOrNull(a.baseMd) || 0) -
-          (numOrNull(b.baseTvd) || numOrNull(b.baseMd) || 0);
-      });
     if (formations.length) {
-      let prevTvd = 0, prevMd = 0;
-      return formations.map(function (f) {
-        const section = { section: (f.name || "Interval").trim(),
-          topTvd: numOrNull(f.topTvd) == null ? prevTvd : numOrNull(f.topTvd),
-          baseTvd: numOrNull(f.baseTvd),
-          topMd: numOrNull(f.topMd) == null ? prevMd : numOrNull(f.topMd),
-          baseMd: numOrNull(f.baseMd), source: "casing formations" };
-        if (section.baseTvd != null) prevTvd = section.baseTvd;
-        if (section.baseMd != null) prevMd = section.baseMd;
-        return section;
-      });
+      return formations.map(f => ({ section: f.name || "Formasi",
+        topTvd: f.baseTvd != null ? f.topTvd ?? 0 : null, baseTvd: f.baseTvd,
+        topMd: f.baseMd != null ? f.topMd ?? 0 : null, baseMd: f.baseMd, source: "selected formation source" }));
     }
 
-    const tdTvd = drill && drill.tdTvd != null ? drill.tdTvd :
-      (snap.casing && numOrNull(snap.casing.tdTvd));
-    const tdMd = drill && drill.tdMd != null ? drill.tdMd :
-      (snap.casing && numOrNull(snap.casing.tdMd));
+    const tdTvd = numOrNull(casingWell.tdTvd) ?? drill?.tdTvd;
+    const tdMd = numOrNull(casingWell.tdMd) ?? drill?.tdMd;
     if (tdTvd != null || tdMd != null) {
       return [{ section: "Full hole", topTvd: 0, baseTvd: tdTvd,
         topMd: 0, baseMd: tdMd, source: "well TD" }];
@@ -1054,12 +1043,13 @@
     };
   }
 
-  function buildMudAnalysisPayload(snap, wellName, notes, unit) {
+  function buildMudAnalysisPayload(snap, targetCasing, formation, notes) {
+    const wellName = targetCasing.name.trim();
     const drillMap = drillingByWellName(snap);
-    const targetKey = String(wellName || "").trim().toLowerCase();
-    const offsetMap = Object.assign({}, drillMap);
-    delete offsetMap[targetKey];
-    const sections = holeSections(snap, wellName).map(function (s) {
+    const targetDrill = Object.values(drillMap).find(w => w.casingWellId === targetCasing.id) ||
+      Object.values(drillMap).find(w => !w.casingWellId && w.name.trim().toLowerCase() === wellName.toLowerCase());
+    const offsetMap = Object.fromEntries(Object.entries(drillMap).filter(([, well]) => well !== targetDrill));
+    const sections = holeSections(targetCasing, targetDrill, formation.rows).map(function (s) {
       const hz = hazardsInSection(offsetMap, s);
       const ppfg = casingPpFgEvidence(snap, s);
       return {
@@ -1078,24 +1068,7 @@
 
     const columns = mudColumns(snap);
     const mudWeights = columns.filter(function (c) { return isMudWeight(c.name); });
-    const formationRows = [];
-    Object.keys(drillMap).forEach(function (key) {
-      (drillMap[key].formations || []).forEach(function (f) {
-        formationRows.push({ well: drillMap[key].name || key, name: f.name || "",
-          topMd: f.topMd, baseMd: f.baseMd, topTvd: f.topTvd, baseTvd: f.baseTvd });
-      });
-    });
-    (snap.casing && Array.isArray(snap.casing.formations) ? snap.casing.formations : []).forEach(function (f) {
-      formationRows.push({ well: "Casing formation table", name: f.name || "",
-        topMd: numOrNull(f.topMd), baseMd: numOrNull(f.baseMd),
-        topTvd: numOrNull(f.topTvd), baseTvd: numOrNull(f.baseTvd) });
-    });
-    const formations = formationRows.filter(function (f) {
-      return f.name || f.topTvd != null || f.baseTvd != null || f.topMd != null || f.baseMd != null;
-    });
-
-    const drillWells = Object.keys(drillMap).map(function (k) {
-      const w = drillMap[k];
+    const offsetWells = Object.entries(offsetMap).map(function ([k, w]) {
       return {
         name: w.name || k,
         tdMd: w.tdMd,
@@ -1108,27 +1081,24 @@
         })
       };
     });
-    const targetDrill = drillMap[targetKey] || null;
-    const targetCasing = (snap.casing && Array.isArray(snap.casing.wells) ? snap.casing.wells : [])
-      .find(function (w) { return String(w.name || "").trim().toLowerCase() === targetKey; }) || null;
-
     return {
       proposedWell: wellName,
       targetWell: {
         name: wellName,
         casingSettingDepthAvailable: !!targetCasing,
         casingStrings: targetCasing && Array.isArray(targetCasing.casings) ? targetCasing.casings.map(function (c) {
-          return { name: c.name || "", shoeMd: numOrNull(c.shoeMd), shoeTvd: numOrNull(c.shoeTvd) };
+          return { name: c.name || "", kind: c.kind, style: c.style,
+            shoeMd: numOrNull(c.shoeMd), shoeTvd: numOrNull(c.shoeTvd), topTvd: numOrNull(c.topTvd) };
         }) : [],
         drillingSummaryAvailable: !!targetDrill,
-        tdMd: targetDrill ? targetDrill.tdMd : null,
-        tdTvd: targetDrill ? targetDrill.tdTvd : null,
+        tdMd: numOrNull(targetCasing.tdMd) ?? targetDrill?.tdMd ?? null,
+        tdTvd: numOrNull(targetCasing.tdTvd) ?? targetDrill?.tdTvd ?? null,
         problemCount: targetDrill ? targetDrill.problemCount : 0,
-        formations: targetDrill ? targetDrill.formations : [],
+        formations: formation.rows,
         events: targetDrill ? targetDrill.problems : []
       },
       designNotes: notes,
-      unit: unit,
+      unit: "ft",
       analysisGoals: [
         "Usulkan sistem lumpur dan properti lumpur per seksi lubang berdasarkan seluruh data proyek.",
         "Gunakan sebaran masalah drilling per kedalaman (loss, kick, stuck, pack off, dll) sebagai bukti utama.",
@@ -1139,19 +1109,20 @@
         "Jika properti tertentu tidak tersedia, katakan tidak tersedia dan jangan mengarang angka."
       ],
       holeSections: sections,
-      formations: formations,
-      offsetWells: drillWells.filter(function (w) { return String(w.name || "").trim().toLowerCase() !== targetKey; }),
+      formationSource: formation.label,
+      formations: formation.rows,
+      offsetWells,
       mudPropertyDistributions: columns,
       mudWeightDistributions: mudWeights,
       dataCoverage: {
         sectionCount: sections.length,
-        offsetWellCount: drillWells.filter(function (w) { return String(w.name || "").trim().toLowerCase() !== targetKey; }).length,
+        offsetWellCount: offsetWells.length,
         targetDrillingSummaryAvailable: !!targetDrill,
-        totalProblems: drillWells.reduce(function (n, w) { return n + w.problemCount; }, 0),
+        totalProblems: offsetWells.reduce(function (n, w) { return n + w.problemCount; }, 0) + (targetDrill?.problemCount || 0),
         totalMudSamples: columns.reduce(function (n, c) { return n + c.n; }, 0),
         mudPropertyCount: columns.length,
         mudWeightPropertyCount: mudWeights.length,
-        formationCount: formations.length
+        formationCount: formation.rows.length
       }
     };
   }
@@ -1180,6 +1151,7 @@
       text: String(item.text || item.summary || "").trim(),
       savedAt: item.savedAt || new Date().toISOString(),
       analysisMeta: item.analysisMeta || null,
+      reportData: item.reportData || null,
       sections: sections
     };
   }
@@ -1331,9 +1303,12 @@
     cache.mudSuggestion = draft;
     const unit = draft.unit || "ft";
     const meta = draft.analysisMeta || {};
+    const formations = Array.isArray(draft.reportData?.formations) ? draft.reportData.formations.filter(Boolean) : [];
     host.innerHTML =
+      '<div data-mud-report></div><details class="ai-mud-text"><summary>Lihat laporan sebagai teks</summary>' +
       '<article class="ai-card ai-mud-summary">' +
         "<h3>Usulan lumpur — " + escHtml(draft.wellName) + "</h3>" +
+        (draft.reportData?.source ? '<p class="micro">Sumber formasi: ' + escHtml(draft.reportData.source) + "</p>" : "") +
         '<p class="micro">Cakupan: ' + (meta.sectionCount || draft.sections.length) + " seksi, " +
           (meta.offsetWellCount || 0) + " sumur offset, " + (meta.totalProblems || 0) + " masalah drilling, " +
           (meta.mudPropertyCount || 0) + " properti lumpur historis, " +
@@ -1341,6 +1316,13 @@
           (meta.mudPropertyCount ? "" : " — data Box Plot belum diisi") + ".</p>" +
         (draft.text ? "<p>" + escHtml(draft.text) + "</p>" : "") +
       "</article>" +
+      (formations.length ? '<table class="ai-mud-formation-table" aria-label="Formasi yang digunakan">' +
+        '<thead><tr><th>Formasi</th><th>Litologi</th><th>Interval</th></tr></thead><tbody>' +
+        formations.map(f => "<tr><td>" + escHtml(f.name || "Formasi") + "</td><td>" +
+          escHtml(window.Lithology.TYPES.find(type => type.id === f.lithology)?.label || "Belum diisi") +
+          "</td><td>" + ["Tvd", "Md"].filter(key => f["top" + key] != null || f["base" + key] != null)
+            .map(key => escHtml(fmtNum(f["top" + key], 1) + "–" + fmtNum(f["base" + key], 1) + " " + unit + " " + key.toUpperCase()))
+            .join(" · ") + "</td></tr>").join("") + "</tbody></table>" : "") +
       draft.sections.map(function (s) {
         const hasTvd = s.topTvd != null || s.baseTvd != null;
         const top = hasTvd ? s.topTvd : s.topMd;
@@ -1365,29 +1347,43 @@
           "</dl>" +
         "</article>";
       }).join("") +
-      '<p class="micro">Disimpan: ' + escHtml(draft.savedAt || "") + ". Rekomendasi bersifat indikatif; validasi dengan program lumpur dan standar perusahaan.</p>";
+      '<p class="micro">Disimpan: ' + escHtml(draft.savedAt || "") + ". Rekomendasi bersifat indikatif; validasi dengan program lumpur dan standar perusahaan.</p></details>";
+    window.MigasMudReport.render(host.querySelector("[data-mud-report]"), draft);
+  }
+
+  function rememberMudInputs() {
+    cache.mudInputs = {
+      wellId: document.getElementById("ai-mud-name").value,
+      source: document.getElementById("ai-mud-source").value
+    };
+    saveCache();
+    renderMudWellOptions();
   }
 
   async function generateMudSuggestion() {
     renderMudWellOptions();
-    const wellName = ((document.getElementById("ai-mud-name") || {}).value || "").trim();
+    const wellId = document.getElementById("ai-mud-name").value;
+    const source = document.getElementById("ai-mud-source").value;
     const notes = ((document.getElementById("ai-mud-notes") || {}).value || "").trim();
-    const snap = collectProjectSnapshot();
-    const unit = (snap.casing && snap.casing.unit) === "m" ? "m" : "ft";
-    const casingWells = snap.casing && Array.isArray(snap.casing.wells) ? snap.casing.wells : [];
-    if (!wellName) {
+    const snap = mudSnapshotInFeet(collectProjectSnapshot());
+    const well = snap.casing?.wells?.find(item => item.id === wellId);
+    if (!well?.name?.trim()) {
       setStatus("ai-mud-status", "Pilih nama sumur proposed dari daftar Casing Setting Depth.");
       return;
     }
-    if (!casingWells.some(function (well) { return String(well.name || "").trim().toLowerCase() === wellName.toLowerCase(); })) {
-      setStatus("ai-mud-status", "Sumur target tidak ditemukan di Casing Setting Depth. Perbarui daftar lalu pilih kembali.");
+    const formation = mudFormationSource(snap, well, source);
+    if (formation.missing) {
+      setStatus("ai-mud-status", "Pilih sumber formasi yang tersedia.");
       return;
     }
-    const targetHasDrillingSummary = !!drillingByWellName(snap)[wellName.toLowerCase()];
-    setStatus("ai-mud-status", "Menganalisis sumur " + wellName + ": seksi lubang, masalah drilling offset, PP/FG, dan properti lumpur historis..." +
-      (targetHasDrillingSummary ? "" : " Drilling Summary target belum tersedia; AI akan menandai data target yang belum ada."));
+    const wellName = well.name.trim();
+    const activeCache = cache;
+    const demo = settings.provider === "demo";
+    const button = document.getElementById("ai-generate-mud");
+    button.disabled = true;
+    setStatus("ai-mud-status", "Menganalisis " + wellName + " dengan sumber formasi " + formation.label + "…");
     try {
-      const analysis = buildMudAnalysisPayload(snap, wellName, notes, unit);
+      const analysis = buildMudAnalysisPayload(snap, well, formation, notes);
       if (!analysis.holeSections.length) {
         throw new Error("Belum ada seksi lubang. Isi casing/TD di tab Casing atau Formasi di tab Drilling.");
       }
@@ -1398,6 +1394,7 @@
             content:
               "You are a senior drilling fluids engineer designing a mud program. " +
                "Use ALL supplied project evidence, including every available numeric mud sample in each Box Plot property column. " +
+              "Use the explicitly selected formations and lithology as the formation track source. Other wells' formations are offset context only. Do not infer missing lithology. All supplied depths are in feet. " +
               "The selected proposedWell and targetWell object identify the design target. Use targetWell.casingStrings for target hole sections; use targetWell drilling data only when drillingSummaryAvailable is true. " +
               "Treat offsetWells only as offset/reference evidence; never silently substitute an offset as the target if the selected well has no Drilling Summary. State clearly when target drilling data is unavailable. " +
               "Use available PP (pore pressure) / FG (fracture gradient) curves from Casing Setting Depth and clearly distinguish target-well data from offset-well data. " +
@@ -1426,13 +1423,17 @@
         ],
         { temperature: 0.2, maxTokens: 7000 }
       );
-      const draft = parseMudProposal(text, wellName || "Proposed well", unit);
+      if (cache !== activeCache) return;
+      const draft = parseMudProposal(text, wellName, analysis.unit);
       if (!draft || !draft.sections.length) {
         throw new Error("AI tidak mengembalikan seksi lumpur yang bisa diparse. Coba lagi atau ganti provider.");
       }
       draft.savedAt = new Date().toISOString();
+      draft.wellName = wellName;
       if (!draft.text) draft.text = String(text || "").trim();
       draft.analysisMeta = analysis.dataCoverage;
+      draft.reportData = { source: formation.label, formations: formation.rows, casings: analysis.targetWell.casingStrings,
+        tdMd: analysis.targetWell.tdMd, tdTvd: analysis.targetWell.tdTvd, demo };
       cache.mudSuggestion = draft;
       saveCache();
       renderMudResults();
@@ -1443,10 +1444,12 @@
           ", masalah: " + (cov.totalProblems || 0) +
           ", properti lumpur: " + (cov.mudPropertyCount || 0) +
           ", sampel lumpur: " + (cov.totalMudSamples || 0) +
-          ", offset dengan PP/FG: " + (analysis.sections.reduce(function (n, section) { return n + ((section.porePressureFractureGradient && section.porePressureFractureGradient.available) ? 1 : 0); }, 0)) + "/" + (analysis.sections.length) + " seksi memiliki data PP/FG."
+          ", dengan data PP/FG: " + (analysis.holeSections.reduce(function (n, section) { return n + ((section.porePressureFractureGradient && section.porePressureFractureGradient.available) ? 1 : 0); }, 0)) + "/" + (analysis.holeSections.length) + " seksi."
       );
     } catch (err) {
       setStatus("ai-mud-status", err.message || String(err));
+    } finally {
+      button.disabled = false;
     }
   }
 
@@ -1627,8 +1630,8 @@
     );
   }
 
-  function migasApiRoot() {
-    const stored = (localStorage.getItem("migas-api-base") || "").trim().replace(/\/$/, "");
+  function migasApiRoot(override = localStorage.getItem("migas-api-base")) {
+    const stored = (override || "").trim().replace(/\/+$/, "");
     if (stored) return stored;
     if (typeof location !== "undefined" && location.protocol && location.protocol !== "file:") {
       return location.origin;
@@ -1636,92 +1639,29 @@
     return "http://127.0.0.1:5055";
   }
 
-  function migasApiHeaders(json) {
-    const headers = {};
-    if (json) headers["Content-Type"] = "application/json";
-    const tok = (localStorage.getItem("migas-api-token") || "").trim();
-    // Ignore the placeholder text from the settings field.
-    if (tok && tok.toLowerCase() !== "shared secret") headers["X-Migas-Token"] = tok;
-    return headers;
-  }
-
-  async function postChat(url, headers, body) {
-    // Prefer local Migas server proxy: free gateways like NbGate block browser CORS
-    // (only allow their own website). Finance apps work because they call from backend.
-    const proxyUrl = migasApiRoot() + "/api/ai/chat";
-    const proxyHeaders = migasApiHeaders(true);
-    const forwardHeaders = {};
-    Object.keys(headers || {}).forEach(function (k) {
-      if (/^(content-type|authorization)$/i.test(k)) return;
-      forwardHeaders[k] = headers[k];
-    });
-    try {
-      const proxied = await fetch(proxyUrl, {
-        method: "POST",
-        headers: proxyHeaders,
-        body: JSON.stringify({
-          url: url,
-          apiKey: settings.apiKey,
-          body: body,
-          headers: forwardHeaders
-        })
-      });
-      return proxied;
-    } catch (proxyErr) {
-      // Fall back to direct browser call (works for providers that allow CORS).
-      try {
-        return await fetch(url, { method: "POST", headers: headers, body: JSON.stringify(body) });
-      } catch (directErr) {
-        throw new Error(
-          "Failed to fetch. Gateway memblokir panggilan dari browser (CORS). " +
-          "Jalankan aplikasi lewat Start_Migas / server lokal supaya request lewat proxy, " +
-          "lalu uji lagi. Detail: " + (proxyErr && proxyErr.message ? proxyErr.message : proxyErr)
-        );
-      }
-    }
+  function transport(apiBase, apiToken = localStorage.getItem("migas-api-token"), timeout = 125000) {
+    const root = migasApiRoot(apiBase);
+    let parsed;
+    try { parsed = new URL(root); } catch { throw new Error("API base URL server Migas tidak valid."); }
+    if (!["http:", "https:"].includes(parsed.protocol) || parsed.username || parsed.password ||
+        parsed.search || parsed.hash) throw new Error("API base URL server Migas harus berupa URL HTTP(S) tanpa kredensial atau parameter.");
+    const token = String(apiToken || "").trim();
+    return { root, token: token.toLowerCase() === "shared secret" ? "" : token, timeout };
   }
 
   async function chatCompletion(messages, options) {
     const opts = options || {};
-    if (isDemoProvider()) {
+    if (settings.provider === "demo") {
       // slight delay so UI status feels real
       await new Promise(function (r) { setTimeout(r, 350); });
       return demoCompletion(messages);
     }
-    if (!settings.apiKey) throw new Error("API key belum diisi di Pengaturan. Untuk uji gratis, pilih provider Demo.");
-    const url = endpointFor();
-    if (!url) throw new Error("Endpoint API belum diisi di Pengaturan.");
-    const headers = {
-      "Content-Type": "application/json",
-      Authorization: "Bearer " + settings.apiKey
-    };
-    if (settings.provider === "openrouter") {
-      headers["HTTP-Referer"] = location.origin || "https://localhost";
-      headers["X-Title"] = "Migas Program";
-    }
-    const body = {
-      model: settings.model || "gpt-4o-mini",
-      messages,
-      temperature: opts.temperature != null ? opts.temperature : 0.3
-    };
+    const connection = validateAi(settings);
+    const body = { model: connection.model, messages };
+    if (opts.temperature != null) body.temperature = opts.temperature;
     if (opts.maxTokens) body.max_tokens = opts.maxTokens;
-    const res = await postChat(url, headers, body);
-    if (!res.ok) {
-      const errText = await res.text();
-      if (res.status === 404) {
-        throw new Error(
-          "Endpoint tidak ditemukan (404) di " + url +
-          ". Isi Base URL saja, contoh https://nama-penyedia/v1 (path /chat/completions ditambah otomatis). " +
-          "Cek juga Model ID di dashboard penyedia (contoh NbGate free: Gregv5/deepseek-v4.1-flash-free). " +
-          "Detail: " + errText.slice(0, 180)
-        );
-      }
-      throw new Error("API error " + res.status + " di " + url + ": " + errText.slice(0, 240));
-    }
-    const data = await res.json();
-    const text = data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content;
-    if (!text) throw new Error("Respons API kosong.");
-    return String(text).trim();
+    const reply = await window.MigasAIConnection.request(connection, body, transport());
+    return reply.text;
   }
 
   function slimWellData(snap, wellName) {
@@ -1871,9 +1811,9 @@
     if (!prov) return;
     const p = prov.value || "demo";
     const demo = p === "demo";
-    if (model && (!model.value.trim() || model.dataset.auto === "1" || PROVIDER_MODELS[model.value])) {
-      model.value = PROVIDER_MODELS[p] || model.value;
-      model.dataset.auto = "1";
+    if (model) {
+      model.disabled = demo;
+      model.placeholder = PROVIDER_MODELS[p] || "Model ID dari penyedia";
     }
     if (key) {
       key.disabled = demo;
@@ -1889,7 +1829,7 @@
     if (hint) {
       hint.textContent = demo
         ? "Mode Demo: uji Generate tanpa beli API. Jawaban dilabeli [DEMO] dan memakai data sumur lokal."
-        : "Tempel API Key + Base URL (/v1). Gateway gratis seperti NbGate memblokir browser (CORS); Migas memanggil lewat server lokal otomatis — jalankan via Start_Migas. Model harus ID resmi dari dashboard (bukan nama tampilan).";
+        : "Isi API key dan Model ID resmi. Base URL atau /chat/completions dapat diuji melalui tombol Uji koneksi AI.";
     }
   }
 
@@ -1898,7 +1838,7 @@
     if (!modal) return;
     const set = (id, val) => { const el = document.getElementById(id); if (el) el.value = val || ""; };
     set("set-provider", settings.provider || "demo");
-    set("set-model", settings.model || PROVIDER_MODELS[settings.provider] || "demo-local");
+    set("set-model", settings.model || PROVIDER_MODELS[settings.provider] || "");
     set("set-apikey", settings.apiKey || "");
     set("set-endpoint", settings.endpoint || "");
     set("set-vps-url", settings.vpsUrl || "");
@@ -1916,16 +1856,31 @@
     document.body.classList.remove("settings-open");
   }
 
+  function readAiSettings() {
+    const provider = document.getElementById("set-provider").value || "demo";
+    return {
+      provider,
+      model: provider === "demo" ? "demo-local" : document.getElementById("set-model").value.trim() || PROVIDER_MODELS[provider] || "",
+      apiKey: provider === "demo" ? "" : document.getElementById("set-apikey").value.trim(),
+      endpoint: provider === "demo" ? "" : document.getElementById("set-endpoint").value.trim(),
+      vpsUrl: document.getElementById("set-vps-url").value.trim()
+    };
+  }
+
   async function saveSettings() {
-    settings.provider = document.getElementById("set-provider").value || "demo";
-    settings.model = document.getElementById("set-model").value.trim() || (PROVIDER_MODELS[settings.provider] || "demo-local");
-    settings.apiKey = settings.provider === "demo" ? "" : document.getElementById("set-apikey").value.trim();
-    settings.endpoint = settings.provider === "demo" ? "" : document.getElementById("set-endpoint").value.trim();
-    settings.vpsUrl = document.getElementById("set-vps-url").value.trim();
+    const draft = readAiSettings();
     const apiBaseEl = document.getElementById("set-api-base");
+    const apiTokEl = document.getElementById("set-api-token");
+    try {
+      validateAi(draft);
+      transport(apiBaseEl?.value, apiTokEl?.value);
+    } catch (err) {
+      setStatus("settings-status", err.message || String(err));
+      return;
+    }
+    settings = draft;
     if (apiBaseEl && window.MigasStorage) window.MigasStorage.setApiBase(apiBaseEl.value.trim());
     else if (apiBaseEl) localStorage.setItem("migas-api-base", apiBaseEl.value.trim().replace(/\/$/, ""));
-    const apiTokEl = document.getElementById("set-api-token");
     if (apiTokEl) localStorage.setItem("migas-api-token", apiTokEl.value.trim());
     saveSettingsLocal();
     setStatus(
@@ -1967,7 +1922,9 @@
       const res = await fetch(url, { method: "GET" });
       if (!res.ok) throw new Error("HTTP " + res.status);
       const data = await res.json();
-      settings = Object.assign({}, DEFAULTS, data);
+      const draft = Object.assign({}, DEFAULTS, data);
+      validateAi(draft);
+      settings = draft;
       saveSettingsLocal();
       openSettings();
       setStatus("settings-status", "Settings dimuat dari VPS.");
@@ -1992,6 +1949,7 @@
     saveCache();
     renderSummaryResults();
     renderCasingResults();
+    renderMudWellOptions();
     renderMudResults();
   }
 
@@ -2054,36 +2012,37 @@
       } catch (e) { /* offline */ }
     })();
     const provSel = document.getElementById("set-provider");
-    if (provSel && !provSel._wiredDemo) {
-      provSel._wiredDemo = true;
-      provSel.addEventListener("change", syncProviderFields);
-    }
-    const modelInp = document.getElementById("set-model");
-    if (modelInp && !modelInp._wiredDemo) {
-      modelInp._wiredDemo = true;
-      modelInp.addEventListener("input", function () { modelInp.dataset.auto = "0"; });
-    }
+    if (provSel) provSel.addEventListener("change", () => {
+      const provider = provSel.value;
+      const saved = provider === settings.provider;
+      document.getElementById("set-model").value = saved ? settings.model : PROVIDER_MODELS[provider] || "";
+      document.getElementById("set-apikey").value = saved ? settings.apiKey : "";
+      document.getElementById("set-endpoint").value = saved ? settings.endpoint : "";
+      setStatus("settings-status", "");
+      syncProviderFields();
+    });
     const testApi = document.getElementById("settings-test-api");
     if (testApi) testApi.addEventListener("click", async () => {
+      testApi.disabled = true;
       try {
-        // persist current AI fields into memory for the probe
-        settings.provider = (document.getElementById("set-provider") || {}).value || settings.provider;
-        settings.model = ((document.getElementById("set-model") || {}).value || "").trim() || settings.model;
-        settings.apiKey = ((document.getElementById("set-apikey") || {}).value || "").trim();
-        settings.endpoint = ((document.getElementById("set-endpoint") || {}).value || "").trim();
-        const apiBaseEl = document.getElementById("set-api-base");
-        if (apiBaseEl) localStorage.setItem("migas-api-base", (apiBaseEl.value || "").trim().replace(/\/$/, ""));
-        const apiTokEl = document.getElementById("set-api-token");
-        if (apiTokEl) localStorage.setItem("migas-api-token", (apiTokEl.value || "").trim());
-
-        setStatus("settings-status", "Menguji " + (endpointFor() || "(endpoint kosong)") + " …");
-        const reply = await chatCompletion([
-          { role: "system", content: "You are a petroleum drilling engineer. Write exactly one concise paragraph summary in Indonesian about the well from the JSON data. No bullet points." },
-          { role: "user", content: 'Ringkas sumur berikut dalam 1 paragraf:\n{"name":"TEST-1","casing":{"tdTvd":8000,"casings":[{"name":"surface","shoeTvd":1500}]},"drilling":{"tdTvd":8000,"eventCount":3,"formations":["A","B"]}}' }
-        ]);
-        setStatus("settings-status", "AI OK (" + settings.provider + "): " + String(reply).slice(0, 160) + (reply.length > 160 ? "…" : ""));
+        const connection = validateAi(readAiSettings());
+        if (!connection) {
+          setStatus("settings-status", "Demo siap. Mode ini memakai jawaban lokal.");
+          return;
+        }
+        const route = transport(document.getElementById("set-api-base")?.value,
+          document.getElementById("set-api-token")?.value, 25000);
+        const destination = connection.url.origin + connection.url.pathname;
+        setStatus("settings-status", `Menguji ${connection.model} di ${destination}…`);
+        const result = await window.MigasAIConnection.request(connection, {
+          model: connection.model,
+          messages: [{ role: "user", content: "Reply with only OK." }]
+        }, route);
+        setStatus("settings-status", `Koneksi AI berhasil. Model: ${connection.model}. Endpoint: ${destination}. Jalur: ${result.route}.`);
       } catch (err) {
-        setStatus("settings-status", "AI failed: " + (err.message || err));
+        setStatus("settings-status", "Uji AI gagal. " + (err.message || err));
+      } finally {
+        testApi.disabled = false;
       }
     });
     const genSum = document.getElementById("ai-generate-summary");
@@ -2092,6 +2051,8 @@
     if (genCsg) genCsg.addEventListener("click", generateCasingSuggestion);
     const genMud = document.getElementById("ai-generate-mud");
     if (genMud) genMud.addEventListener("click", generateMudSuggestion);
+    document.getElementById("ai-mud-name")?.addEventListener("change", rememberMudInputs);
+    document.getElementById("ai-mud-source")?.addEventListener("change", rememberMudInputs);
     const mode = document.getElementById("ai-summary-mode");
     if (mode) mode.addEventListener("change", renderWellPicks);
 

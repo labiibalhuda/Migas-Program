@@ -58,6 +58,7 @@
     if (tabBtn) {
       const id = tabBtn.id || "";
       if (id.includes("casing")) tab = "casing";
+      else if (id === "tab-trajectory-profile") tab = "trajectory-profile";
       else if (id === "tab-rig") tab = "rig";
       else if (id.includes("drilling")) tab = "drilling";
       else if (id.includes("boxplot")) tab = "boxplot";
@@ -276,6 +277,7 @@
     }
     // mark dirty on common inputs
     document.addEventListener("input", () => setDirty(true), true);
+    document.addEventListener("migas-project-change", () => setDirty(true));
     renderStatus();
   }
 

@@ -25,6 +25,7 @@
 
   function clearResults() {
     byId("rig-results").hidden = true;
+    byId("rig-reports").replaceChildren();
     byId("rig-empty").hidden = false;
     setStatus();
   }
@@ -156,7 +157,8 @@
     table.replaceChildren(head, body);
   }
 
-  function renderResults({ cases, maxLoad, maxHp, sensitivity, td, partial }) {
+  function renderResults(results, settings) {
+    const { cases, maxLoad, maxHp, sensitivity, td, partial } = results;
     const coverage = byId("rig-coverage");
     coverage.hidden = !partial.length;
     coverage.textContent = partial.length
@@ -187,6 +189,7 @@
       metrics.map(([label, getValue]) => [label, ...cases.map(getValue)]));
     renderTable(byId("rig-sensitivity"), ["Hoisting speed (ft/min)", ...caseNames],
       sensitivity.map(item => [item.speed, ...item.hp]));
+    window.RigCapacityReports.render(byId("rig-reports"), results, settings, number);
     byId("rig-empty").hidden = true;
     byId("rig-results").hidden = false;
   }
@@ -200,7 +203,7 @@
     try {
       const survey = parseSurvey(byId("rig-survey").value);
       const settings = Object.fromEntries(settingNames.map(name => [name, form.elements[name].valueAsNumber]));
-      renderResults(calculateRig(survey, readStrings(), settings));
+      renderResults(calculateRig(survey, readStrings(), settings), settings);
       setStatus(`${survey.length} stasiun survei dihitung.`);
     } catch (error) {
       setStatus(error.message, true);

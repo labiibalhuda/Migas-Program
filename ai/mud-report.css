@@ -1,0 +1,30 @@
+.ai-mud-export {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px 10px;
+  margin-bottom: 9px;
+}
+.ai-mud-export .micro { margin: 0; color: #4b6176; }
+.ai-mud-export .btn { font-size: 12px; padding: 5px 9px; }
+.ai-mud-chart {
+  max-width: 100%;
+  overflow-x: auto;
+  border: 1px solid #d9e5ee;
+  border-radius: 8px;
+  background: white;
+}
+.ai-mud-chart canvas { display: block; width: 100%; min-width: 840px; }
+.ai-mud-text { margin: 10px 0; }
+.ai-mud-text summary { margin-bottom: 8px; color: #153451; cursor: pointer; font-weight: 650; }
+.ai-mud-formation-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+.ai-mud-formation-table th, .ai-mud-formation-table td {
+  padding: 5px 8px;
+  border-bottom: 1px solid #d9e5ee;
+  text-align: left;
+}
+.ai-mud-formation-table th { background: #edf5f7; }
