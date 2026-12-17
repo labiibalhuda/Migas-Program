@@ -9,7 +9,8 @@
       type: row?.type === "tvd" ? "tvd" : "md",
       value: typeof row?.value === "string" ? row.value : ""
     })) : [];
-    return { extrapolate: raw?.extrapolate === true, queries: queries.length ? queries : [emptyQuery()] };
+    while (queries.length < 5) queries.push(emptyQuery());
+    return { extrapolate: raw?.extrapolate === true, queries };
   }
 
   function readDepth(raw) {
@@ -32,9 +33,10 @@
       <h3 id="tp-depth-title">Konversi MD ↔ TVD</h3>
       <p class="micro" id="tp-depth-unavailable">Pilih sumur yang sudah memiliki survei MD, Inc, dan Azi.</p>
       <form id="tp-depth-form" hidden>
+        <p class="micro">Isi salah satu kolom MD atau TVD per baris. Tempel satu kolom dari Excel ke sel awal; baris bertambah otomatis.</p>
         <div class="tp-depth-tables">
           <table class="tp-depth-table" aria-label="Input kedalaman">
-            <thead><tr><th scope="col">#</th><th scope="col">Input</th><th scope="col">Kedalaman (ft)</th><th scope="col" aria-label="Aksi"></th></tr></thead>
+            <thead><tr><th scope="col">#</th><th scope="col">MD input (ft)</th><th scope="col">TVD input (ft)</th><th scope="col" aria-label="Aksi"></th></tr></thead>
             <tbody id="tp-depth-queries"></tbody>
           </table>
         </div>
@@ -71,20 +73,16 @@
         label.scope = "row";
         label.textContent = i + 1;
         row.append(label);
-        const select = document.createElement("select");
-        select.dataset.field = "type";
-        select.setAttribute("aria-label", `Jenis kedalaman baris ${i + 1}`);
-        select.append(new Option("MD", "md"), new Option("TVD", "tvd"));
-        select.value = query.type;
-        row.insertCell().append(select);
-        const input = document.createElement("input");
-        input.type = "text";
-        input.inputMode = "decimal";
-        input.autocomplete = "off";
-        input.dataset.field = "value";
-        input.setAttribute("aria-label", `Kedalaman baris ${i + 1} (ft)`);
-        input.value = query.value;
-        row.insertCell().append(input);
+        for (const type of ["md", "tvd"]) {
+          const input = document.createElement("input");
+          input.type = "text";
+          input.inputMode = "decimal";
+          input.autocomplete = "off";
+          input.dataset.field = type;
+          input.setAttribute("aria-label", `${type.toUpperCase()} baris ${i + 1} (ft)`);
+          input.value = query.type === type ? query.value : "";
+          row.insertCell().append(input);
+        }
         const remove = document.createElement("button");
         remove.type = "button";
         remove.className = "btn ghost";
@@ -110,13 +108,43 @@
     function updateQuery(event) {
       const input = event.target.closest("[data-field]");
       if (!input) return;
-      state.queries[Number(input.closest("tr").dataset.index)][input.dataset.field] = input.value;
+      const row = input.closest("tr");
+      state.queries[Number(row.dataset.index)] = { type: input.dataset.field, value: input.value };
+      for (const other of row.querySelectorAll("input")) if (other !== input) other.value = "";
       showStatus();
     }
     queries.addEventListener("input", updateQuery);
     queries.addEventListener("change", event => {
       updateQuery(event);
       persist();
+    });
+    queries.addEventListener("paste", event => {
+      const input = event.target.closest("input[data-field]");
+      const text = event.clipboardData?.getData("text/plain");
+      if (!input || !text || !/[\t\r\n]/.test(text)) return;
+      event.preventDefault();
+      try {
+        const lines = text.replace(/\r\n?/g, "\n").split("\n");
+        while (lines.length && !lines.at(-1).trim()) lines.pop();
+        const rows = lines.map(line => line.split("\t").map(value => value.trim().replace(/^"(.*)"$/, "$1")));
+        const header = rows[0].map(value => value.toLowerCase().replace(/\s*\([^)]*\)/g, "").trim());
+        const named = header.some(value => ["md", "tvd"].includes(value));
+        const types = named ? header : input.dataset.field === "md" ? ["md", "tvd"] : ["tvd"];
+        if (named) rows.shift();
+        const block = rows.map((cells, index) => {
+          const nonempty = cells.map((value, column) => ({ value, type: types[column] })).filter(cell => cell.value);
+          if (nonempty.some(cell => !["md", "tvd"].includes(cell.type)) || nonempty.length > 1) {
+            throw new Error(`Baris tempel ${index + 1}: isi satu kedalaman MD atau TVD per baris.`);
+          }
+          return nonempty[0] ?? { type: input.dataset.field, value: "" };
+        });
+        const start = Number(input.closest("tr").dataset.index);
+        block.forEach((query, index) => { state.queries[start + index] = query; });
+        renderQueries();
+        queries.rows[start]?.querySelector(`[data-field="${input.dataset.field}"]`)?.focus();
+        showStatus("Data ditempel. Klik Hitung untuk memperbarui hasil.");
+        persist();
+      } catch (error) { showStatus(error.message); }
     });
     queries.addEventListener("click", event => {
       const remove = event.target.closest("[data-remove]");
