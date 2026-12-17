@@ -13,6 +13,7 @@
   <link rel="stylesheet" href="casing/casing.css?v=20261209b" />
   <link rel="stylesheet" href="trajectory/profile.css?v=20261217l" />
   <link rel="stylesheet" href="trajectory/coordinates.css?v=20261210" />
+  <link rel="stylesheet" href="drillstring/diagram.css?v=20261217k" />
   <link rel="stylesheet" href="ai/mud-report.css?v=20261209" />
   <link rel="stylesheet" href="rig/rig.css?v=20261209" />
   <link rel="stylesheet" href="drilling/drilling.css?v=20261209" />
@@ -38,6 +39,10 @@
         <button type="button" class="tab" id="tab-trajectory-profile" role="tab" aria-selected="false" aria-controls="panel-trajectory-profile">
           <span class="tab-label">Well Trajectory Profile</span>
           <span class="tab-sub">Vertical section</span>
+        </button>
+        <button type="button" class="tab" id="tab-drill-string" role="tab" aria-selected="false" aria-controls="panel-drill-string">
+          <span class="tab-label">Diagram Rangkaian Bor</span>
+          <span class="tab-sub">MD &amp; TVD</span>
         </button>
         <button type="button" class="tab" id="tab-rig" role="tab" aria-selected="false" aria-controls="panel-rig">
           <span class="tab-label">Rig Capacity</span>
@@ -385,6 +390,7 @@
   </div>
 
   <div class="layout wide tp-layout" id="panel-trajectory-profile" role="tabpanel" aria-labelledby="tab-trajectory-profile" hidden></div>
+  <div class="layout wide drill-string-layout" id="panel-drill-string" role="tabpanel" aria-labelledby="tab-drill-string" hidden></div>
   <div class="layout wide rig-layout" id="panel-rig" role="tabpanel" aria-labelledby="tab-rig" hidden>
     <aside class="panel">
       <form id="rig-form">
@@ -983,17 +989,18 @@
   <script src="trajectory/depth-lookup.js?v=20261217m"></script>
   <script src="trajectory/profile.js?v=20261217l"></script>
   <script src="shared/lithology.js?v=20261209"></script>
-  <script src="casing/casing.js?v=20261209c"></script>
-  <script src="drilling/drilling.js?v=20261209c"></script>
+  <script src="drillstring/diagram.js?v=20261217k"></script>
+  <script src="casing/casing.js?v=20261217i"></script>
+  <script src="drilling/drilling.js?v=20261217h"></script>
   <script src="boxplot/boxplot.js?v=20261102f"></script>
   <script src="rig/calculation.js"></script>
   <script src="rig/reports.js?v=20261209"></script>
   <script src="rig/rig.js?v=20261209"></script>
-  <script src="shared/storage.js?v=20261209b"></script>
+  <script src="shared/storage.js?v=20261217"></script>
   <script src="automl/automl.js?v=20261108a"></script>
   <script src="grabber/grabber.js?v=20261108a"></script>
-  <script src="ai/connection.js?v=20261209"></script>
+  <script src="ai/connection.js?v=20261215.2"></script>
   <script src="ai/mud-report.js?v=20261209"></script>
-  <script src="ai/ai.js?v=20261209"></script>
+  <script src="ai/ai.js?v=20261215.2"></script>
 </body>
 </html>

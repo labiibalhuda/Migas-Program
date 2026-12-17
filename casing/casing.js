@@ -1486,17 +1486,12 @@
       status.textContent = "";
       submit.disabled = true;
       try {
-        let rows;
+        let survey;
         if (form.elements.surveyMode.value === "file") {
           const file = form.elements.surveyFile.files[0];
           if (!file) throw new Error("Pilih file survei.");
-          if (/\.xlsx?$/i.test(file.name)) {
-            const workbook = window.XLSX.read(await file.arrayBuffer(), { type: "array" });
-            const sheet = workbook.Sheets[workbook.SheetNames[0]];
-            rows = window.XLSX.utils.sheet_to_json(sheet, { header: 1, defval: "", blankrows: false });
-          } else rows = window.WellSurvey.textRows(await file.text());
-        } else rows = window.WellSurvey.textRows(form.elements.surveyText.value);
-        const survey = window.WellSurvey.parseRows(rows);
+          survey = await window.WellSurvey.readFile(file);
+        } else survey = window.WellSurvey.parseRows(window.WellSurvey.textRows(form.elements.surveyText.value));
         if (!surveyDialog.open || surveyTarget !== pending || !state.wells.includes(pending.well)) return;
         pending.well.survey = survey;
         updateSurveyDepths(pending.well);
@@ -1902,6 +1897,7 @@
       azimuth: { panel: "panel-azimuth", actions: "actions-azimuth", tab: "tab-azimuth", title: "Azimuth & Inklinasi" },
       casing: { panel: "panel-casing", actions: "actions-casing", tab: "tab-casing", title: "Casing Setting Depth" },
       "trajectory-profile": { panel: "panel-trajectory-profile", actions: null, tab: "tab-trajectory-profile", title: "Well Trajectory Profile" },
+      "drill-string": { panel: "panel-drill-string", actions: null, tab: "tab-drill-string", title: "Diagram Rangkaian Bor" },
       rig: { panel: "panel-rig", actions: null, tab: "tab-rig", title: "Rig Capacity" },
       drilling: { panel: "panel-drilling", actions: "actions-drilling", tab: "tab-drilling", title: "Drilling Summary" },
       boxplot: { panel: "panel-boxplot", actions: "actions-boxplot", tab: "tab-boxplot", title: "Box & Whisker" },
@@ -1925,6 +1921,7 @@
     try { localStorage.setItem(TAB_KEY, active); } catch (err) { /* storage unavailable */ }
     if (active === "casing") draw();
     else if (active === "trajectory-profile") window.WellTrajectoryProfile.refresh();
+    else if (active === "drill-string") window.DrillStringDiagram?.refresh();
     else if (active === "rig" && window.RigCapacity) window.RigCapacity.refreshWells();
     else if (active === "drilling" && window.DrillingSummary) window.DrillingSummary.draw();
     else if (active === "boxplot" && window.BoxWhisker) window.BoxWhisker.draw();
@@ -1936,6 +1933,7 @@
     document.getElementById("tab-azimuth").addEventListener("click", () => activate("azimuth"));
     document.getElementById("tab-casing").addEventListener("click", () => activate("casing"));
     document.getElementById("tab-trajectory-profile").addEventListener("click", () => activate("trajectory-profile"));
+    document.getElementById("tab-drill-string")?.addEventListener("click", () => activate("drill-string"));
     document.getElementById("tab-rig")?.addEventListener("click", () => activate("rig"));
     document.getElementById("tab-drilling").addEventListener("click", () => activate("drilling"));
     document.getElementById("tab-boxplot").addEventListener("click", () => activate("boxplot"));
@@ -2132,7 +2130,7 @@
     let tab = "azimuth";
     try {
       const stored = localStorage.getItem(TAB_KEY);
-      if (["casing", "drilling", "boxplot", "trajectory-profile"].includes(stored)) tab = stored;
+      if (["casing", "drilling", "boxplot", "trajectory-profile", "drill-string"].includes(stored)) tab = stored;
     } catch (err) { tab = "azimuth"; }
     activate(tab);
   }

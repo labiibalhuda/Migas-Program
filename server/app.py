@@ -142,7 +142,7 @@ def ai_chat_proxy():
     """
     def tagged(response, stage):
         response.headers["X-Migas-AI-Stage"] = stage
-        response.headers["Access-Control-Expose-Headers"] = "X-Migas-AI-Stage"
+        response.headers["Access-Control-Expose-Headers"] = "X-Migas-AI-Stage, Retry-After"
         return response
 
     def failed(message, status, stage="request"):
@@ -153,7 +153,9 @@ def ai_chat_proxy():
         response, status = denied
         return tagged(response, "auth"), status
 
-    payload = request.get_json(silent=True) or {}
+    payload = request.get_json(silent=True)
+    if not isinstance(payload, dict):
+        return failed("Expected a JSON object.", 400)
     url = str(payload.get("url") or "").strip()
     api_key = str(payload.get("apiKey") or "").strip()
     body = payload.get("body")
@@ -165,6 +167,9 @@ def ai_chat_proxy():
         return failed("apiKey required", 400)
     if not isinstance(body, dict):
         return failed("body must be a JSON object", 400)
+    timeout = payload.get("timeoutSeconds", 900)
+    if type(timeout) is not int or not 1 <= timeout <= 900:
+        return failed("timeoutSeconds must be an integer from 1 to 900.", 400)
 
     from urllib.parse import urlparse
     import urllib.error
@@ -206,22 +211,26 @@ def ai_chat_proxy():
             return None
 
     try:
-        with urllib.request.build_opener(NoRedirect()).open(req, timeout=120) as resp:
-            resp_body = resp.read()
-            content_type = resp.headers.get("Content-Type") or "application/json"
-            return tagged(app.response_class(resp_body, status=resp.status, mimetype=content_type.split(";")[0].strip()), "provider")
-    except urllib.error.HTTPError as exc:
-        if 300 <= exc.code < 400:
-            return failed("Endpoint dialihkan. Gunakan URL tujuan langsung dari penyedia.", 400, "provider")
-        err_body = exc.read() if hasattr(exc, "read") else b""
-        content_type = exc.headers.get("Content-Type") if exc.headers else "application/json"
-        if err_body:
-            return tagged(app.response_class(
-                err_body,
-                status=exc.code,
-                mimetype=(content_type or "application/json").split(";")[0].strip(),
-            ), "provider")
-        return failed(f"Upstream HTTP {exc.code}: {exc.reason}", exc.code, "provider")
+        try:
+            upstream = urllib.request.build_opener(NoRedirect()).open(req, timeout=timeout)
+        except urllib.error.HTTPError as exc:
+            upstream = exc
+
+        with upstream:
+            status = upstream.status
+            if 300 <= status < 400:
+                return failed("Endpoint dialihkan. Gunakan URL tujuan langsung dari penyedia.", 400, "provider")
+            resp_body = upstream.read()
+            content_type = upstream.headers.get("Content-Type") or "application/json"
+            if status >= 400 and not resp_body:
+                response = jsonify({"ok": False, "error": f"Upstream HTTP {status}: {upstream.reason}"})
+                response.status_code = status
+            else:
+                response = app.response_class(resp_body, status=status, mimetype=content_type.split(";")[0].strip())
+            retry_after = upstream.headers.get("Retry-After")
+            if retry_after:
+                response.headers["Retry-After"] = retry_after
+            return tagged(response, "provider")
     except TimeoutError:
         return failed("Waktu tunggu penyedia AI habis.", 504, "timeout")
     except urllib.error.URLError as exc:

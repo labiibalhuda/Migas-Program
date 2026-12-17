@@ -3651,6 +3651,7 @@
     if (!selected) return "azimuth";
     if (selected.id === "tab-casing") return "casing";
     if (selected.id === "tab-trajectory-profile") return "trajectory-profile";
+    if (selected.id === "tab-drill-string") return "drill-string";
     if (selected.id === "tab-drilling") return "drilling";
     if (selected.id === "tab-boxplot") return "boxplot";
     if (selected.id === "tab-ai") return "ai";
@@ -3668,6 +3669,7 @@
       azimuth: window.AzimuthChart.snapshot(),
       casing: window.CasingSetting.snapshot(),
       drilling: snapshot(),
+      drillString: window.DrillStringDiagram?.snapshot() ?? null,
       boxplot: window.BoxWhisker ? window.BoxWhisker.snapshot() : null,
       ai: window.MigasAI ? window.MigasAI.snapshot() : null
     };
@@ -3699,10 +3701,12 @@
     const drillingOk = data.drilling ? loadProject(data.drilling) : false;
     const boxOk = data.boxplot && window.BoxWhisker ? window.BoxWhisker.load(data.boxplot) : false;
     const aiOk = data.ai && window.MigasAI ? (window.MigasAI.load(data.ai), true) : false;
-    if (!azimuthOk && !casingOk && !drillingOk && !boxOk && !aiOk) {
+    const drillStringOk = !!(data.drillString && window.DrillStringDiagram);
+    if (!azimuthOk && !casingOk && !drillingOk && !boxOk && !aiOk && !drillStringOk) {
       projectStatus("Berkas tidak berisi data yang bisa dibuka.");
       return;
     }
+    window.DrillStringDiagram?.load(data.drillString);
     window.CasingSetting.activate(data.tab || activeTab());
     projectStatus("Data dibuka kembali dari berkas.");
   }

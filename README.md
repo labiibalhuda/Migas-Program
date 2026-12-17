@@ -15,6 +15,7 @@ Antarmuka menggabungkan tabel yang dapat diedit, paste dari Excel, grafik, ekspo
 - [Casing dan survei trajektori](#casing-dan-survei-trajektori)
 - [Well Trajectory Profile](#well-trajectory-profile)
 - [Konversi MD ↔ TVD](#konversi-md--tvd)
+- [Diagram Rangkaian Bor](#diagram-rangkaian-bor)
 - [Drilling Summary](#drilling-summary)
 - [Rig Capacity](#rig-capacity)
 - [AI Suggestion](#ai-suggestion)
@@ -33,6 +34,7 @@ Antarmuka menggabungkan tabel yang dapat diedit, paste dari Excel, grafik, ekspo
 | **Well Trajectory Profile** | Penampang vertikal berdasarkan survei, casing shoe, marker formasi, sumbu yang bisa diatur, legenda yang bisa dipindahkan, dan ekspor PNG. |
 | **Konversi MD ↔ TVD** | Tabel di dalam Well Trajectory Profile untuk mencari kedalaman dan inklinasi, termasuk input massal dari Excel dan pilihan ekstrapolasi. |
 | **Koordinat sumur** | Konversi latitude/longitude dalam decimal atau DMS ke UTM easting/northing, konversi balik, pilihan datum, dan copy hasil ke Excel. |
+| **Diagram Rangkaian Bor** | Tabel BHA per sumur, empat mode gambar, tabel survei trajektori, titik netral, dan ekspor PNG. |
 | **Rig Capacity** | Perhitungan hook load dan drawworks horsepower, hasil per string, serta sensitivitas hoisting speed. |
 | **Drilling** | Grafik day versus depth, beberapa sumur, kategori masalah, serta casing dan formasi tertaut. |
 | **Boxplot** | Visualisasi persebaran properti dari kolom data. |
@@ -65,7 +67,7 @@ Siapkan Python yang tersedia melalui perintah `py` atau `python`, browser modern
 
 **Menjalankan lingkungan yang sudah terpasang**
 
-Versi `Start_Migas.bat` di repo ini memeriksa dan memasang paket saat dijalankan. Jika dependensi sudah lengkap, server dapat dijalankan langsung dari PowerShell.
+`Install_Or_Update.bat` dipakai untuk instalasi awal atau pembaruan dependensi. `Start_Migas.bat` memakai lingkungan lokal yang sudah terpasang dan dapat dijalankan saat offline. Server juga dapat dijalankan langsung dari PowerShell.
 
 ```powershell
 .\.venv\Scripts\python.exe launcher.py
@@ -167,6 +169,63 @@ Angka desimal menerima titik maupun koma. Gunakan bentuk yang jelas seperti `150
 
 Ekstrapolasi mengasumsikan inklinasi terakhir tetap. Input konversi dan opsi ekstrapolasi tersimpan di pengaturan profil sumur dalam file proyek.
 
+## Diagram Rangkaian Bor
+
+Tab ini menyediakan tabel BHA untuk beberapa sumur, dengan pratinjau dan ekspor PNG.
+
+![Diagram Rangkaian Bor dengan tabel survei dan profil aktual](docs/screenshots/bha-trajectory.png)
+
+*Screenshot memakai data contoh dengan survei yang membangun inklinasi hingga 40°.*
+
+### Tabel BHA
+
+Isi sel **TVD (ft)**, **MD (ft)**, **Group**, dan **Neutral point (ft MD)** langsung atau tempel blok dari Excel. MD dan Group wajib diisi. TVD dan titik netral opsional. Setelah mengisi data, pratinjau diperbarui otomatis atau melalui **Proses tabel**.
+
+| TVD (ft) | MD (ft) | Group | Neutral point (ft MD) |
+| ---: | ---: | --- | ---: |
+| | 0 | Drill Pipe | 1444.30 |
+| | 1300 | DC/HWDP | |
+| | 1900 | Drill Pipe | |
+| | 3900 | Motor/MWD | |
+| | 3987.49 | Motor/MWD | |
+
+Batas komponen berada pada MD pertama saat Group berubah. Contoh tersebut menghasilkan DC/HWDP dari **1300 hingga 1900 ft MD** dan Motor/MWD berakhir pada **3987.49 ft MD**. Grup yang muncul kembali setelah komponen lain menjadi segmen tersendiri dengan warna yang sama.
+
+**Neutral point selalu berupa MD**, meskipun nilainya ditulis pada baris pertama. Posisi titik merah diinterpolasikan pada lintasan sesuai MD tersebut. Pesan ditampilkan jika nilainya berbeda-beda atau berada di luar rentang BHA.
+
+### Empat mode diagram
+
+| Mode | Dasar gambar | Kebutuhan |
+| --- | --- | --- |
+| **Skema MD** | Bentuk ilustratif vertikal, melengkung, lalu mendatar. Panjang komponen proporsional terhadap MD. | MD dan Group. |
+| **MD Vertikal** | Satu kolom lurus dengan sumbu MD. | MD dan Group. |
+| **Profil TVD** | Satu kolom lurus dengan batas komponen pada TVD baris perubahan Group. | TVD lengkap dan valid. |
+| **Profil Trajektori** | Lintasan minimum curvature dengan skala horizontal dan vertikal sama. Komponen dan titik netral ditempatkan berdasarkan MD pada survei. | Survei MD, Inc, Azi hingga MD terakhir BHA. |
+
+![Diagram BHA mode MD Vertikal](docs/screenshots/bha-vertical.png)
+
+Profil TVD menampilkan Motor/MWD sebagai blok sesuai selisih TVD. Jika TVD awal dan akhir sama, simbolnya berpusat pada level TVD tersebut. Profil Trajektori menggunakan TVD hasil survei untuk lintasan dan labelnya.
+
+### Input survei trajektori
+
+Pada bagian **Survei trajektori**, pilih salah satu sumber berikut.
+
+- **Sumber survei** memilih sumur yang memiliki survei di Casing Setting Depth.
+- **Unggah survei Excel atau CSV** membaca kolom MD, Inc, dan Azi.
+- **Isi tabel survei** membuka tabel **MD (ft)**, **Inc (°)**, dan **Azimuth (°)** yang bisa diisi langsung atau ditempel dari Excel. Klik **Terapkan survei** setelah selesai.
+
+MD survei dimulai dari 0 dan harus mencakup MD terakhir BHA. Jika cakupan kurang, status menunjukkan MD survei yang tersedia dan MD yang diperlukan. Draf tabel dan survei yang sudah diterapkan ikut tersimpan per sumur.
+
+### Beberapa sumur dan pengelolaan baris
+
+Gunakan **Tambah sumur** untuk membuat tabel baru dan **Sumur aktif** untuk berpindah antar-sumur. **Duplikat sumur** menyalin tabel, survei manual/unggahan, format angka, dan mode diagram.
+
+**Hapus semua baris** mengosongkan tabel BHA sumur aktif setelah konfirmasi. **Tambah baris** dan tombol **×** mengatur baris satu per satu. Data sumur lainnya tetap tersedia.
+
+Semua sumur BHA dapat disimpan melalui **Simpan** atau menu **Folder** dan dibuka kembali melalui proyek JSON. Browser juga menyimpan data BHA secara otomatis pada profil dan alamat aplikasi yang sama.
+
+Format angka Indonesia dan internasional didukung. Untuk angka ambigu seperti `1.234`, pilih **Format angka** yang sesuai atau tulis nilai lengkap. Sel TVD yang kosong atau tidak valid ditunjukkan dengan baris dan kolom. Toleransi pembulatan mengikuti presisi TVD pada masing-masing sel.
+
 ## Drilling Summary
 
 ![Drilling Summary dengan lintasan day versus depth, formasi, dan kategori masalah](docs/screenshots/drilling.png)
@@ -201,6 +260,8 @@ Buka **Pengaturan** untuk memilih provider, Base URL/endpoint, Model ID, dan API
 AI Suggestion mencakup ringkasan sumur, usulan casing, dan usulan lumpur per seksi. Pada usulan lumpur, pilih target well dari Casing Setting Depth dan pilih sumber formasi yang sesuai. Data drilling, formasi, PP/FG, dan distribusi properti lumpur yang tersedia menjadi konteks analisis.
 
 Hasil usulan lumpur dapat ditinjau sebagai laporan dan disalin atau diunduh sebagai gambar melalui kontrol hasil. Mode **Demo** memakai hasil lokal untuk mencoba alur aplikasi.
+
+Waktu tunggu analisis hingga **15 menit per percobaan**. Gangguan overload dan `upstream_error_envelope` dapat dicoba ulang otomatis hingga dua kali mengikuti jeda dari gateway. Error kuota atau saldo ditampilkan langsung. Jika jawaban terpotong oleh batas token, status menunjukkan bahwa hasil belum lengkap.
 
 API key, endpoint, dan model mengikuti penyedia yang dipilih. Bila respons menyebut quota, billing, atau akses model, periksa layanan penyedia tersebut. Ketika meminta bantuan, sertakan pesan error dan nama model sambil menyembunyikan API key.
 
@@ -237,6 +298,8 @@ Kontrol mendukung mouse dan sentuhan. Ketepatan titik dipengaruhi kualitas gamba
 
 Gunakan file JSON untuk memindahkan atau mencadangkan proyek. Browser storage mengikuti profil browser dan alamat aplikasi. Perubahan alamat atau penghapusan data situs dapat memengaruhi pemulihannya.
 
+Seluruh sumur BHA dan survei manual/unggahannya ikut tersimpan pada proyek. Survei tertaut mengacu ke sumur sumber di proyek yang sama.
+
 Survei MD/Inc/Azi disimpan sebagai data di proyek, sehingga file survei asal dapat dimuat kembali melalui JSON bersama sumurnya. Data konversi MD–TVD berada di pengaturan profil sumur.
 
 Jalur **Folder** menyertakan snapshot tambahan seperti Rig Capacity dan AutoML. Gunakan jalur ini saat membutuhkan konfigurasi modul tersebut dalam satu file proyek.
@@ -264,10 +327,12 @@ Komponen terkait deployment tersedia di `scripts/`. Periksa path, host, port, da
 | --- | --- |
 | Python atau `py` tidak dikenali | Pasang Python dan pastikan interpreter bisa dijalankan dari terminal. |
 | Pemasangan AutoML gagal | Periksa kompatibilitas versi Python dan pesan paket yang gagal. Launcher grafik dapat berjalan dengan Flask, Flask-CORS, dan Waitress. |
-| Startup mencoba mengunduh paket lagi | Jalankan `.venv\Scripts\python.exe launcher.py` dari folder aplikasi setelah lingkungan selesai dipasang. |
+| Startup meminta instalasi dependensi | Jalankan `Install_Or_Update.bat` sekali saat online, kemudian gunakan `Start_Migas.bat` untuk peluncuran rutin. |
 | Browser gagal membuka aplikasi | Periksa keluaran launcher dan buka `http://127.0.0.1:5055/`. Pastikan port tersedia. |
 | Fitur terbaru belum terlihat | Refresh halaman dengan Ctrl+F5 dan pastikan server membuka folder aplikasi yang sudah diperbarui. |
 | Profil sumur kosong | Pilih sumur yang memiliki survei valid. Pastikan MD meningkat dari 0. |
+| Profil Trajektori BHA belum tersedia | Pilih atau terapkan survei yang mencakup MD terakhir BHA. |
+| Profil TVD BHA terkunci | Periksa sel TVD kosong, format angka, dan interval yang ditandai pada status. MD Vertikal tetap tersedia. |
 | Konversi MD–TVD belum tersedia | Tabel konversi memerlukan survei pada sumur profil yang dipilih. |
 | Satu TVD menghasilkan beberapa MD | Tinjau semua hasil. Lintasan dapat naik kembali atau memiliki bagian horizontal. |
 | Marker atau casing shoe tidak tampil | Periksa bahwa MD berada dalam cakupan survei dan casing/marker diaktifkan. |
@@ -294,6 +359,7 @@ Migas-Program/
 │   └── coordinates.js          # Konverter koordinat
 ├── rig/                        # Perhitungan kapasitas rig
 ├── drilling/                   # Drilling Summary
+├── drillstring/                # Tabel BHA dan diagram per sumur
 ├── boxplot/                    # Box-and-whisker plot
 ├── ai/                         # Pengaturan provider dan laporan AI
 ├── automl/                     # Antarmuka training/prediction

@@ -15,5 +15,5 @@ nevergrad>=1.0.0
 
 # AutoML-Alex:
 # - Python 3.8–3.10: prefer automl-alex==2023.3.11
-# - Python 3.11+: use automl-alex==1.6.10 (Start_Migas picks automatically)
+# - Python 3.11+: use automl-alex==1.6.10 (Install_Or_Update.bat picks automatically)
 automl-alex==1.6.10

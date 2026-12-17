@@ -44,7 +44,7 @@ Environment=MIGAS_API_TOKEN=
 Environment=HOME=/var/lib/migas
 RuntimeDirectory=migas-api
 RuntimeDirectoryMode=0750
-ExecStart=/opt/migas-automl-venv/bin/gunicorn -b 127.0.0.1:5055 -w 2 --chdir ${MIGAS_WEB}/server app:app
+ExecStart=/opt/migas-automl-venv/bin/gunicorn -b 127.0.0.1:5055 -w 2 --timeout 960 --chdir ${MIGAS_WEB}/server app:app
 Restart=on-failure
 RestartSec=3
 

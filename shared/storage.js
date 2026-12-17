@@ -59,6 +59,7 @@
       const id = tabBtn.id || "";
       if (id.includes("casing")) tab = "casing";
       else if (id === "tab-trajectory-profile") tab = "trajectory-profile";
+      else if (id === "tab-drill-string") tab = "drill-string";
       else if (id === "tab-rig") tab = "rig";
       else if (id.includes("drilling")) tab = "drilling";
       else if (id.includes("boxplot")) tab = "boxplot";
@@ -74,6 +75,7 @@
       casing: window.CasingSetting ? window.CasingSetting.snapshot() : null,
       rig: window.RigCapacity ? window.RigCapacity.snapshot() : null,
       drilling: window.DrillingSummary ? window.DrillingSummary.snapshot() : null,
+      drillString: window.DrillStringDiagram?.snapshot() ?? null,
       boxplot: window.BoxWhisker ? window.BoxWhisker.snapshot() : null,
       ai: window.MigasAI ? window.MigasAI.snapshot() : null,
       automl: window.MigasAutoML ? window.MigasAutoML.snapshot() : null,
@@ -87,6 +89,7 @@
     if (data.casing && window.CasingSetting) window.CasingSetting.load(data.casing);
     if (window.RigCapacity) window.RigCapacity.load(data.rig);
     if (data.drilling && window.DrillingSummary) window.DrillingSummary.load(data.drilling);
+    window.DrillStringDiagram?.load(data.drillString);
     if (data.boxplot && window.BoxWhisker) window.BoxWhisker.load(data.boxplot);
     if (data.ai && window.MigasAI) window.MigasAI.load(data.ai);
     if (data.automl && window.MigasAutoML) window.MigasAutoML.load(data.automl);

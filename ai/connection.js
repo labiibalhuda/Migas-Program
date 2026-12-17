@@ -43,15 +43,44 @@
     const raw = await response.text();
     let data;
     try { data = JSON.parse(raw); } catch { /* Some gateways send plain text or HTML. */ }
-    const issue = data?.error;
+    const choice = data?.choices?.[0];
+    const issue = data?.error || choice?.error;
+    const content = typeof choice?.message?.content === "string" ? choice.message.content.trim() : "";
+    const gatewayText = /^(?:ByKitsune (?:received an error instead of a completion|menerima error sebagai jawaban)|\*\*Layanan bermasalah\s*`upstream_error_envelope`)/i.test(content);
     const html = /^(\s*<!doctype html|\s*<html|\s*<head|\s*<body)/i.test(raw);
-    return {
+    const result = {
       data, html, status: response.status,
       stage: response.headers.get("X-Migas-AI-Stage") || "",
-      code: String(issue?.code || issue?.type || ""),
-      detail: typeof issue === "string" ? issue : issue?.message || data?.message || (html ? "" : raw),
-      ok: response.ok && !issue
+      retryAfter: response.headers.get("Retry-After"),
+      code: String(issue?.code || data?.code || issue?.type || ""),
+      detail: typeof issue === "string" ? issue : issue?.message || data?.message ||
+        ((gatewayText || choice?.finish_reason === "error") && content) || (html ? "" : raw)
     };
+    const gatewayError = gatewayText || /^upstream_error_envelope$/i.test(result.code) || (!choice && isGatewayEnvelope(result));
+    return { ...result, ok: response.ok && !issue && data?.ok !== false && choice?.finish_reason !== "error" && !gatewayError };
+  }
+
+  function isQuotaExhausted(result) {
+    return result.status === 402 || /quota|kuota|billing|credits|insufficient.funds/i.test(`${result.code} ${result.detail}`);
+  }
+
+  function isGatewayEnvelope(result) {
+    return /\bupstream_error_envelope\b|ByKitsune (?:received an error instead of a completion|menerima error sebagai jawaban)/i.test(`${result.code} ${result.detail}`);
+  }
+
+  function retryableProviderError(result) {
+    if (result.stage && result.stage !== "provider") return false;
+    if (isQuotaExhausted(result) || [401, 403, 404].includes(result.status)) return false;
+    if ([429, 503, 529].includes(result.status)) return true;
+    return isGatewayEnvelope(result) || /overload|server[ _.-]+(?:is[ _.-]+)?busy|temporarily[ _.-]+unavailable/i.test(`${result.code} ${result.detail}`);
+  }
+
+  function retryDelay(header, attempt) {
+    if (header) {
+      const delay = /^\d+$/.test(header) ? Number(header) * 1000 : Date.parse(header) - Date.now();
+      if (Number.isFinite(delay)) return Math.max(1000, delay);
+    }
+    return 3000 * 2 ** attempt + Math.round(Math.random() * 1000);
   }
 
   function diagnose(result, connection, transport) {
@@ -61,12 +90,18 @@
     let message;
     if (result.stage === "auth" || /x-migas-token/i.test(error)) {
       message = "Token server Migas ditolak. Periksa API token di bagian Server & folder data.";
+    } else if (isQuotaExhausted(result)) {
+      message = "Kuota model atau saldo penyedia habis. Tunggu kuota pulih, pilih model lain di Pengaturan, atau hubungi admin gateway.";
+    } else if (isGatewayEnvelope(result)) {
+      message = "Gateway AI menerima respons gagal dari model (upstream_error_envelope). Coba lagi setelah jeda atau ganti model di Pengaturan.";
+    } else if (retryableProviderError(result)) {
+      message = "Penyedia AI sedang penuh atau membatasi permintaan. Coba lagi setelah jeda atau pilih model lain di Pengaturan.";
     } else if (result.stage === "timeout" || result.status === 408 || result.status === 504) {
-      message = "Penyedia AI tidak merespons dalam batas waktu.";
+      message = "Penyedia AI atau gateway kehabisan waktu saat menunggu respons. Coba lagi atau pilih model yang lebih cepat.";
     } else if (result.stage === "network") {
       message = "Server Migas tidak dapat menjangkau penyedia AI. Periksa URL, DNS, TLS, dan koneksi server.";
-    } else if (/quota|credits|billing|insufficient.funds/.test(error) || result.status === 402) {
-      message = "Kuota atau saldo penyedia AI tidak mencukupi.";
+    } else if (/context.length|context window|maximum context|input.*too (?:long|large)/.test(error)) {
+      message = "Data analisis melebihi kapasitas konteks model. Pilih model dengan kapasitas konteks lebih besar.";
     } else if (/invalid.api.key|invalid.authentication/.test(error) || result.status === 401) {
       message = "API key ditolak oleh penyedia. Periksa key dan provider yang dipilih.";
     } else if (/model.not.found|model.*(?:not found|does not exist|unknown|unavailable|not available|no access|invalid)|unknown model|no endpoints found|invalid.model|does not support.*model/.test(error)) {
@@ -89,21 +124,27 @@
     return new Error(message + code + (detail ? " Detail: " + detail : ""));
   }
 
-  function compatibleBody(body, result) {
+  function compatibleBody(body, result, fallbackMaxTokens) {
     if (![400, 422].includes(result.status) || (result.stage && result.stage !== "provider")) return null;
     const message = (result.code + " " + result.detail).toLowerCase();
-    if (!/unsupported|not supported|unrecognized|unknown parameter|not allowed|not accept/.test(message)) return null;
     const adjusted = { ...body };
-    if (Object.hasOwn(body, "temperature") && /\btemperature\b/.test(message)) delete adjusted.temperature;
-    if (Object.hasOwn(body, "max_tokens") && /\bmax_tokens\b/.test(message)) {
-      if (/\bmax_completion_tokens\b/.test(message)) adjusted.max_completion_tokens = adjusted.max_tokens;
-      delete adjusted.max_tokens;
+    const budget = Object.hasOwn(body, "max_completion_tokens") ? "max_completion_tokens" : "max_tokens";
+    if (fallbackMaxTokens < body[budget] && /\b(?:max_tokens|max_completion_tokens|output tokens)\b/.test(message) &&
+        /too (?:high|large)|out of range|must be|at most|cannot exceed|maximum|limit/.test(message) &&
+        !/context.length|context window|maximum context/.test(message)) {
+      adjusted[budget] = fallbackMaxTokens;
+    } else if (/unsupported|not supported|unrecognized|unknown parameter|not allowed|not accept/.test(message)) {
+      if (Object.hasOwn(body, "temperature") && /\btemperature\b/.test(message)) delete adjusted.temperature;
+      if (Object.hasOwn(body, "max_tokens") && /\bmax_tokens\b/.test(message)) {
+        if (/\bmax_completion_tokens\b/.test(message)) adjusted.max_completion_tokens = adjusted.max_tokens;
+        delete adjusted.max_tokens;
+      }
     }
     return Object.keys(adjusted).length !== Object.keys(body).length ||
-      Object.hasOwn(adjusted, "max_completion_tokens") !== Object.hasOwn(body, "max_completion_tokens") ? adjusted : null;
+      Object.keys(adjusted).some(key => adjusted[key] !== body[key]) ? adjusted : null;
   }
 
-  async function request(connection, body, transport, retries = 2) {
+  async function request(connection, body, transport) {
     const headers = { "Content-Type": "application/json" };
     if (connection.provider === "openrouter") {
       headers["HTTP-Referer"] = location.origin === "null" ? "https://localhost" : location.origin;
@@ -124,40 +165,66 @@
 
     let result;
     let route = "proxy Migas";
-    try {
-      result = await post(transport.root + "/api/ai/chat",
-        { "Content-Type": "application/json", ...(transport.token ? { "X-Migas-Token": transport.token } : {}) },
-        { url: connection.url.href, apiKey: connection.key, body, headers });
-    } catch (error) {
-      if (error.name === "AbortError") throw new Error("Waktu tunggu ke proxy Migas habis.");
-    }
-    const proxyMissing = !result || !result.stage && (
-      ([404, 405].includes(result.status) && (!result.data || /^not found$/i.test(result.detail || ""))) ||
-      (result.ok && !result.data)
-    );
-    if (proxyMissing) {
-      route = "langsung dari browser";
-      try {
-        result = await post(connection.url.href, { ...headers, Authorization: "Bearer " + connection.key }, body);
-      } catch (error) {
-        if (error.name === "AbortError") throw new Error("Waktu tunggu ke penyedia AI habis.");
-        throw new Error("Proxy Migas tidak tersedia dan browser gagal menghubungi penyedia. Periksa API base URL server, koneksi, atau CORS. Untuk portable, buka aplikasi lewat Start_Migas.");
+    let providerRetries = 0;
+    let adjustments = 0;
+    while (true) {
+      transport.onAttempt?.();
+      if (route === "proxy Migas") {
+        try {
+          result = await post(transport.root + "/api/ai/chat",
+            { "Content-Type": "application/json", ...(transport.token ? { "X-Migas-Token": transport.token } : {}) },
+            { url: connection.url.href, apiKey: connection.key, body, headers, timeoutSeconds: transport.upstreamTimeout });
+        } catch (error) {
+          if (error.name === "AbortError") {
+            throw new Error(`Proxy Migas belum merespons setelah ${Math.round(transport.timeout / 1000)} detik. Periksa log gateway atau coba model yang lebih cepat.`);
+          }
+          result = null;
+        }
+        if (!result || !result.stage && (
+          ([404, 405].includes(result.status) && (!result.data || /^not found$/i.test(result.detail || ""))) ||
+          (result.ok && !result.data)
+        )) route = "langsung dari browser";
       }
-    }
-    if (!result.ok) {
-      const adjusted = retries > 0 && compatibleBody(body, result);
-      if (adjusted) return request(connection, adjusted, transport, retries - 1);
+      if (route === "langsung dari browser") {
+        try {
+          result = await post(connection.url.href, { ...headers, Authorization: "Bearer " + connection.key }, body);
+        } catch (error) {
+          if (error.name === "AbortError") throw new Error("Waktu tunggu ke penyedia AI habis.");
+          throw new Error("Proxy Migas tidak tersedia dan browser gagal menghubungi penyedia. Periksa API base URL server, koneksi, atau CORS. Untuk portable, buka aplikasi lewat Start_Migas.");
+        }
+      }
+      if (result.ok) break;
+
+      const adjusted = adjustments < 2 && !isQuotaExhausted(result) && compatibleBody(body, result, transport.fallbackMaxTokens);
+      if (adjusted) {
+        body = adjusted;
+        adjustments++;
+        continue;
+      }
+      if (providerRetries < (transport.providerRetries ?? 0) && retryableProviderError(result)) {
+        const delay = retryDelay(result.retryAfter, providerRetries);
+        // Leave longer provider cooldowns to the user instead of retrying early.
+        if (delay <= 60000) {
+          providerRetries++;
+          transport.onRetry?.({ attempt: providerRetries, delay, gatewayError: isGatewayEnvelope(result) });
+          await new Promise(resolve => setTimeout(resolve, delay));
+          continue;
+        }
+      }
       throw diagnose(result, connection, transport);
     }
-    const message = result.data?.choices?.[0]?.message;
+
+    const choice = result.data?.choices?.[0];
+    if (choice?.finish_reason === "length") {
+      throw new Error("Respons AI terpotong karena batas token model. Pilih model dengan kapasitas output lebih besar atau kurangi lingkup analisis.");
+    }
+    const message = choice?.message;
     const content = Array.isArray(message?.content)
       ? message.content.map(part => typeof part?.text === "string" ? part.text : "").join("")
       : message?.content;
     if (typeof content !== "string" || !content.trim()) {
       if (result.html) throw diagnose(result, connection, transport);
-      const reason = result.data?.choices?.[0]?.finish_reason;
-      throw new Error(reason === "length" ? "Respons AI habis sebelum menghasilkan jawaban. Periksa batas token model." :
-        "Penyedia merespons, tetapi tidak mengirim teks chat yang dapat dibaca. Periksa kompatibilitas /chat/completions dan Model ID.");
+      throw new Error("Penyedia merespons, tetapi tidak mengirim teks chat yang dapat dibaca. Periksa kompatibilitas /chat/completions dan Model ID.");
     }
     return { text: content.trim(), route };
   }

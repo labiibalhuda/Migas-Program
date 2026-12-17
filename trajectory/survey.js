@@ -114,6 +114,14 @@
     }
   }
 
+  async function readFile(file) {
+    if (!/\.xlsx?$/i.test(file.name)) return parseRows(textRows(await file.text()));
+    const workbook = window.XLSX.read(await file.arrayBuffer(), { type: "array" });
+    const sheet = workbook.Sheets[workbook.SheetNames[0]];
+    if (!sheet) throw new Error("Lembar pertama Excel kosong.");
+    return parseRows(window.XLSX.utils.sheet_to_json(sheet, { header: 1, defval: "", blankrows: false }));
+  }
+
   function stationAtOrAfter(points, md) {
     let low = 0;
     let high = points.length - 1;
@@ -241,5 +249,5 @@
       project: point => point.north * Math.cos(angle) + point.east * Math.sin(angle) };
   }
 
-  window.WellSurvey = { number, textRows, parseRows, restore, model, pointAt, depthLookup, path, section };
+  window.WellSurvey = { number, textRows, parseRows, restore, readFile, model, pointAt, depthLookup, path, section };
 })();

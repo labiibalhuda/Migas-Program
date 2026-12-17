@@ -6,7 +6,7 @@ set "VENV=%~dp0.venv"
 set "PY=%VENV%\Scripts\python.exe"
 
 if not exist "%PY%" (
-  echo Run Start_Migas.bat or Install_Or_Update.bat first to create .venv
+  echo Run Install_Or_Update.bat first to create .venv
   pause
   exit /b 1
 )
@@ -22,6 +22,7 @@ echo Building EXE with local .venv Python...
   --add-data "trajectory;trajectory" ^
   --add-data "rig;rig" ^
   --add-data "drilling;drilling" ^
+  --add-data "drillstring;drillstring" ^
   --add-data "boxplot;boxplot" ^
   --add-data "ai;ai" ^
   --add-data "automl;automl" ^

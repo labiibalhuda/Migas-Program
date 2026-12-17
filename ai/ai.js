@@ -1421,7 +1421,7 @@
               JSON.stringify(analysis)
           }
         ],
-        { temperature: 0.2, maxTokens: 7000 }
+        { temperature: 0.2, maxTokens: 12000, fallbackMaxTokens: 7000, statusId: "ai-mud-status" }
       );
       if (cache !== activeCache) return;
       const draft = parseMudProposal(text, wellName, analysis.unit);
@@ -1639,14 +1639,15 @@
     return "http://127.0.0.1:5055";
   }
 
-  function transport(apiBase, apiToken = localStorage.getItem("migas-api-token"), timeout = 125000) {
+  function transport(apiBase, apiToken = localStorage.getItem("migas-api-token"), upstreamTimeout = 900) {
     const root = migasApiRoot(apiBase);
     let parsed;
     try { parsed = new URL(root); } catch { throw new Error("API base URL server Migas tidak valid."); }
     if (!["http:", "https:"].includes(parsed.protocol) || parsed.username || parsed.password ||
         parsed.search || parsed.hash) throw new Error("API base URL server Migas harus berupa URL HTTP(S) tanpa kredensial atau parameter.");
     const token = String(apiToken || "").trim();
-    return { root, token: token.toLowerCase() === "shared secret" ? "" : token, timeout };
+    const timeout = (upstreamTimeout + (upstreamTimeout <= 20 ? 5 : 30)) * 1000;
+    return { root, token: token.toLowerCase() === "shared secret" ? "" : token, timeout, upstreamTimeout };
   }
 
   async function chatCompletion(messages, options) {
@@ -1660,8 +1661,40 @@
     const body = { model: connection.model, messages };
     if (opts.temperature != null) body.temperature = opts.temperature;
     if (opts.maxTokens) body.max_tokens = opts.maxTokens;
-    const reply = await window.MigasAIConnection.request(connection, body, transport());
-    return reply.text;
+    const route = transport();
+    const startedAt = Date.now();
+    let retryAt = 0;
+    let retryLabel = "";
+    let progressTimer;
+    function updateStatus() {
+      if (!opts.statusId) return;
+      const elapsed = Math.floor((Date.now() - startedAt) / 1000);
+      const duration = `${Math.floor(elapsed / 60)}:${String(elapsed % 60).padStart(2, "0")}`;
+      const remaining = Math.max(0, Math.ceil((retryAt - Date.now()) / 1000));
+      setStatus(opts.statusId, remaining ? `${retryLabel} Percobaan ulang dalam ${remaining} detik.` :
+        `Menunggu hasil analisis AI (${duration} berlalu). Batas ${route.upstreamTimeout / 60} menit per percobaan.`);
+    }
+    try {
+      if (opts.statusId) progressTimer = setInterval(updateStatus, 1000);
+      const reply = await window.MigasAIConnection.request(connection, body, {
+        ...route,
+        providerRetries: 2,
+        fallbackMaxTokens: opts.fallbackMaxTokens,
+        onAttempt() {
+          retryAt = 0;
+          updateStatus();
+        },
+        onRetry({ attempt, delay, gatewayError }) {
+          const reason = gatewayError ? "Gateway AI menerima respons gagal dari model." : "Penyedia AI sedang sibuk.";
+          retryLabel = `${reason} Percobaan ${attempt}/2.`;
+          retryAt = Date.now() + delay;
+          updateStatus();
+        }
+      });
+      return reply.text;
+    } finally {
+      clearInterval(progressTimer);
+    }
   }
 
   function slimWellData(snap, wellName) {
@@ -1711,7 +1744,9 @@
       setStatus("ai-summary-status", "Pilih minimal satu sumur.");
       return;
     }
+    const button = document.getElementById("ai-generate-summary");
     const snap = collectProjectSnapshot();
+    button.disabled = true;
     setStatus("ai-summary-status", "Menghasilkan ringkasan...");
     try {
       let generated = 0;
@@ -1725,7 +1760,7 @@
         const text = await chatCompletion([
           { role: "system", content: "You are a petroleum drilling engineer. Write exactly one concise paragraph summary in Indonesian about the well from the JSON data. No bullet points." },
           { role: "user", content: "Ringkas sumur berikut dalam 1 paragraf:\n" + JSON.stringify(payload) }
-        ]);
+        ], { statusId: "ai-summary-status" });
         cache.summaries[name] = { text, savedAt: new Date().toISOString() };
         saveCache();
         generated += 1;
@@ -1735,6 +1770,8 @@
       renderSummaryResults();
     } catch (err) {
       setStatus("ai-summary-status", err.message || String(err));
+    } finally {
+      button.disabled = false;
     }
   }
 
@@ -1743,6 +1780,8 @@
     const notes = ((document.getElementById("ai-proposed-notes") || {}).value || "").trim();
     const snap = collectProjectSnapshot();
     const unit = (snap.casing && snap.casing.unit) === "m" ? "m" : "ft";
+    const button = document.getElementById("ai-generate-casing");
+    button.disabled = true;
     setStatus("ai-casing-status", "Menganalisis offset, masalah drilling, formasi, dan PP/FG...");
     try {
       const analysis = buildCasingAnalysisPayload(snap, wellName, notes, unit);
@@ -1777,7 +1816,7 @@
               JSON.stringify(analysis)
           }
         ],
-        { temperature: 0.25, maxTokens: 3500 }
+        { temperature: 0.25, maxTokens: 6500, fallbackMaxTokens: 3500, statusId: "ai-casing-status" }
       );
       const draft = parseCasingProposal(text, wellName, unit);
       if (!draft || !draft.casings.length) {
@@ -1799,6 +1838,8 @@
       );
     } catch (err) {
       setStatus("ai-casing-status", err.message || String(err));
+    } finally {
+      button.disabled = false;
     }
   }
 
@@ -2031,7 +2072,7 @@
           return;
         }
         const route = transport(document.getElementById("set-api-base")?.value,
-          document.getElementById("set-api-token")?.value, 25000);
+          document.getElementById("set-api-token")?.value, 20);
         const destination = connection.url.origin + connection.url.pathname;
         setStatus("settings-status", `Menguji ${connection.model} di ${destination}…`);
         const result = await window.MigasAIConnection.request(connection, {

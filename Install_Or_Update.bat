@@ -27,7 +27,18 @@ if not exist "%PY%" (
 )
 
 "%PY%" -m pip install -U pip setuptools wheel
-"%PY%" -m pip install flask flask-cors waitress pandas numpy scikit-learn joblib matplotlib optuna lightgbm psutil nevergrad
+"%PY%" -m pip install flask flask-cors waitress
+"%PY%" -B -c "import flask, flask_cors"
+if errorlevel 1 (
+  echo ERROR: Migas web dependencies are missing. Check the package install errors and try again.
+  pause
+  exit /b 1
+)
+
+echo.
+echo Installing analysis and AutoML libraries ...
+"%PY%" -m pip install pandas numpy scikit-learn joblib matplotlib optuna lightgbm psutil nevergrad
+if errorlevel 1 goto analysis_incomplete
 
 set "ALEX_VER=1.6.10"
 for /f "delims=" %%V in ('"%PY%" -c "import sys; print(f'{sys.version_info[0]}.{sys.version_info[1]}')"') do set "PYVER=%%V"
@@ -36,6 +47,7 @@ echo !PYVER! | findstr /b "3.8 3.9 3.10" >nul
 if !ERRORLEVEL!==0 set "ALEX_VER=2023.3.11"
 "%PY%" -m pip install "automl-alex==!ALEX_VER!"
 if errorlevel 1 "%PY%" -m pip install automl-alex
+if errorlevel 1 goto analysis_incomplete
 
 echo.
 "%PY%" -c "import sys; print('Python', sys.version)"
@@ -44,3 +56,11 @@ echo.
 echo.
 echo Done. Double-click Start_Migas.bat to run the local app.
 pause
+exit /b 0
+
+:analysis_incomplete
+echo.
+echo Migas is ready for charts and local project files. Some analysis or AutoML libraries could not be installed.
+echo Open Start_Migas.bat to use the local app. Run this installer again if you need to repair AutoML.
+pause
+exit /b 0

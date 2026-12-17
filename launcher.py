@@ -182,7 +182,7 @@ def main():
     # Use waitress if available, else flask dev server
     try:
         from waitress import serve
-        serve(app, host=HOST, port=PORT, threads=4)
+        serve(app, host=HOST, port=PORT, threads=4, channel_timeout=960)
     except ImportError:
         app.run(host=HOST, port=PORT, debug=False, threaded=True)
 
