@@ -3,6 +3,8 @@
 
   const radians = Math.PI / 180;
   const cache = new WeakMap();
+  const lookupCache = new WeakMap();
+  const depthEpsilon = 1e-8;
 
   function number(value) {
     if (typeof value === "number") return value;
@@ -112,8 +114,7 @@
     }
   }
 
-  function pointAt(points, md) {
-    if (!Number.isFinite(md) || md < 0 || md > points.at(-1).md) return null;
+  function stationAtOrAfter(points, md) {
     let low = 0;
     let high = points.length - 1;
     while (low < high) {
@@ -121,7 +122,102 @@
       if (points[mid].md < md) low = mid + 1;
       else high = mid;
     }
-    return points[low].md === md ? points[low] : arcPoint(points[low].arc, md);
+    return low;
+  }
+
+  function pointAt(points, md) {
+    if (!Number.isFinite(md) || md < 0 || md > points.at(-1).md) return null;
+    const index = stationAtOrAfter(points, md);
+    return points[index].md === md ? points[index] : arcPoint(points[index].arc, md);
+  }
+
+  function inclinationAt(arc, md) {
+    const angle = arc.dogleg * (md - arc.origin.md) / arc.length;
+    const vertical = arc.dogleg < 1e-7 ? arc.start[2] : arc.start[2] * Math.cos(angle) + arc.normal[2] * Math.sin(angle);
+    return Math.acos(Math.min(1, Math.max(-1, vertical))) / radians;
+  }
+
+  function depthIntervals(points) {
+    return points.slice(1).flatMap(point => {
+      const arc = point.arc;
+      const ends = [arc.origin];
+      if (arc.dogleg >= 1e-7) {
+        // d(TVD)/d(MD) = startZ cos(angle) + normalZ sin(angle).
+        const zero = (Math.atan2(-arc.start[2], arc.normal[2]) + Math.PI) % Math.PI;
+        if (zero > 0 && zero < arc.dogleg) {
+          ends.push(arcPoint(arc, arc.origin.md + arc.length * zero / arc.dogleg));
+        }
+      }
+      ends.push(point);
+      return ends.slice(1).map((end, i) => ({ start: ends[i], end, arc }));
+    });
+  }
+
+  function solveTvd(interval, tvd) {
+    const { start, end, arc } = interval;
+    if (Math.abs(tvd - start.tvd) <= depthEpsilon) return start.md;
+    if (Math.abs(tvd - end.tvd) <= depthEpsilon) return end.md;
+    const descending = end.tvd > start.tvd;
+    let low = start.md;
+    let high = end.md;
+    for (let i = 0; i < 60 && high - low > depthEpsilon; i++) {
+      const middle = low + (high - low) / 2;
+      if ((arcPoint(arc, middle).tvd < tvd) === descending) low = middle;
+      else high = middle;
+    }
+    return low + (high - low) / 2;
+  }
+
+  function depthLookup(survey) {
+    if (lookupCache.has(survey)) return lookupCache.get(survey);
+    const points = model(survey);
+    const intervals = depthIntervals(points);
+    const last = points.at(-1);
+    const lastInc = survey.at(-1).inc;
+    const lastVertical = lastInc === 90 ? 0 : Math.cos(lastInc * radians);
+
+    function byMd(md, extrapolate = false) {
+      if (!Number.isFinite(md) || md < 0) return null;
+      if (md > last.md) {
+        const tvd = last.tvd + (md - last.md) * lastVertical;
+        return extrapolate && Number.isFinite(tvd) ? { md, tvd, inc: lastInc, extrapolated: true } : null;
+      }
+      const i = stationAtOrAfter(points, md);
+      const station = points[i];
+      if (station.md === md) return { md, tvd: station.tvd, inc: survey[i].inc, extrapolated: false };
+      return { md, tvd: arcPoint(station.arc, md).tvd, inc: inclinationAt(station.arc, md), extrapolated: false };
+    }
+
+    function byTvd(tvd, extrapolate = false) {
+      const hits = [];
+      if (!Number.isFinite(tvd)) return hits;
+      for (const interval of intervals) {
+        const { start, end } = interval;
+        if (tvd < Math.min(start.tvd, end.tvd) - depthEpsilon || tvd > Math.max(start.tvd, end.tvd) + depthEpsilon) continue;
+        const flat = Math.abs(end.tvd - start.tvd) <= depthEpsilon &&
+          Math.abs(interval.arc.start[2]) < 1e-12 && Math.abs(interval.arc.normal[2]) < 1e-12;
+        const md = flat ? start.md : solveTvd(interval, tvd);
+        const previous = hits.at(-1);
+        if (previous && Math.abs((previous.mdEnd ?? previous.md) - md) <= depthEpsilon) {
+          if (flat) previous.mdEnd = end.md;
+        } else if (flat) {
+          hits.push({ md, mdEnd: end.md, tvd, inc: 90, extrapolated: false });
+        } else {
+          hits.push({ ...byMd(md), tvd });
+        }
+      }
+      if (extrapolate && lastVertical === 0 && Math.abs(tvd - last.tvd) <= depthEpsilon) {
+        hits.push({ md: last.md, mdEnd: Infinity, tvd, inc: lastInc, extrapolated: true });
+      } else if (extrapolate && lastVertical !== 0) {
+        const md = last.md + (tvd - last.tvd) / lastVertical;
+        if (Number.isFinite(md) && md - last.md > depthEpsilon) hits.push({ md, tvd, inc: lastInc, extrapolated: true });
+      }
+      return hits;
+    }
+
+    const lookup = { byMd, byTvd };
+    lookupCache.set(survey, lookup);
+    return lookup;
   }
 
   function path(points) {
@@ -145,5 +241,5 @@
       project: point => point.north * Math.cos(angle) + point.east * Math.sin(angle) };
   }
 
-  window.WellSurvey = { number, textRows, parseRows, restore, model, pointAt, path, section };
+  window.WellSurvey = { number, textRows, parseRows, restore, model, pointAt, depthLookup, path, section };
 })();

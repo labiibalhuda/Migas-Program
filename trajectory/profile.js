@@ -21,6 +21,7 @@
   let legendFrame = null;
   let legendDrag = null;
   let exportBusy = false;
+  let depthConverter;
 
   function mount(panel) {
     panel.innerHTML = `
@@ -94,6 +95,7 @@
               aria-label="Pindahkan legenda dengan seret atau tombol panah" hidden></button>
           </div>
         </div>
+        <section class="tp-depth" id="tp-depth" aria-labelledby="tp-depth-title"></section>
       </main>`;
 
     $("tp-well").addEventListener("change", event => {
@@ -129,6 +131,7 @@
     $("tp-copy-image").addEventListener("click", () => exportImage(true));
     $("tp-download-image").addEventListener("click", () => exportImage(false));
     window.WellCoordinateConverter.mount($("tp-open-utm"));
+    depthConverter = window.WellDepthLookup.mount($("tp-depth"));
     bindLegend();
     if (window.ResizeObserver) new ResizeObserver(requestDraw).observe($("tp-scroll"));
     else window.addEventListener("resize", requestDraw);
@@ -136,6 +139,7 @@
 
   function normalize(raw) {
     return {
+      depthLookup: window.WellDepthLookup.normalize(raw?.depthLookup),
       sourceId: typeof raw?.sourceId === "string" ? raw.sourceId : null,
       showCasing: raw?.showCasing !== false,
       hiddenFormations: Array.isArray(raw?.hiddenFormations) ? raw.hiddenFormations.filter(id => typeof id === "string") : [],
@@ -165,6 +169,10 @@
     }
     well = active ? window.CasingSetting.profileWell(active.id) : null;
     settings = normalize(well?.profile);
+    depthConverter.setWell(well?.survey, settings.depthLookup, value => {
+      settings.depthLookup = value;
+      persist();
+    });
     $("tp-well").replaceChildren(...wells.map(item => new Option(
       (item.name || "Sumur") + (item.hasSurvey ? "" : " · Belum ada survei"), item.id)));
     $("tp-well").value = active?.id || "";
